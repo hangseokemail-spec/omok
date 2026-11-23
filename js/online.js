@@ -59,6 +59,8 @@ class Online {
       } else if (this.state === 'on') this.setState('reconnecting');
     }));
     if (this.game) this.watchGame(this.game.gid);
+    // 지난번에 다 못 지운 대국 메시지 정리
+    try { const old = JSON.parse(localStorage.getItem('omok-old-games') || '[]'); for (const gid of old) if (gid !== this.game?.gid) L.remove(R('g/' + gid)).catch(() => {}); localStorage.setItem('omok-old-games', '[]'); } catch (e) {}
     clearInterval(this.hb);
     this.hb = setInterval(() => { if (this.state === 'on') this.setStatus(this.status); this.emit('members'); }, 45000);
   }
@@ -182,8 +184,9 @@ class Online {
     const gid = this.game.gid, host = this.me.pid < this.game.oppPid;
     if (sendBye) this.send({ t: 'bye' });
     if (this.gameOff) { this.gameOff(); this.gameOff = null; }
-    // 한 판이 끝나면 메시지는 지운다(기록은 각자 games/에 남는다)
-    if (host && this.ready()) setTimeout(() => this.L.remove(this.R('g/' + gid)).catch(() => {}), 20000);
+    // 한 판이 끝나면 메시지는 지운다(기록은 각자 games/에 남는다). 둘 다 지우고, 못 지우고 나가면 다음 접속 때 지운다
+    if (this.ready()) setTimeout(() => this.L.remove(this.R('g/' + gid)).catch(() => {}), host ? 15000 : 30000);
+    try { const old = JSON.parse(localStorage.getItem('omok-old-games') || '[]'); old.push(gid); localStorage.setItem('omok-old-games', JSON.stringify(old.slice(-20))); } catch (e) {}
     this.game = null; this.wantRematch = this.oppRematch = false;
     this.setStatus('idle');
   }

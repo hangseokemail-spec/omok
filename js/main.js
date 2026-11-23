@@ -921,7 +921,7 @@ SCREENS.lobby = () => {
     const statusTxt = s => s === 'playing' ? '🔴 대국 중' : s === 'busy' ? '🟡 바빠요' : '🟢 지금 접속 중';
     const ago = ts => { const m = Math.max(0, Math.round((online.now() - (+ts || 0)) / 60000)); return !ts ? '' : m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전`; };
     const onN = list.filter(m => m.online).length;
-    $('#lob').innerHTML = `
+    const lobHtml = `
       <div class="me-card glass small"><span class="av-big">${avatarOf(p)}</span><div class="me-info"><b>${esc(p.name)}</b> ${titleBadge(p)}<div>${tierBadge(p.rating.step, p.rating.r)}</div></div>
         <label class="check"><input type="checkbox" id="noinv" ${S.settings.noInvites ? '' : 'checked'}> 신청 받기</label></div>
       <div class="conn">${st} · 가족 코드 <b>${esc(S.familyCode)}</b> · 가족 ${list.length}명 (접속 ${onN}명)</div>
@@ -931,6 +931,8 @@ SCREENS.lobby = () => {
           <div class="m-info"><b>${esc(m.name)}</b> <span class="lv-badge">Lv.${+m.level || 1}</span><div>${tierBadge(+m.step || 0, +m.r || 1000)}</div><small>${m.online ? statusTxt(m.s) : `⚪ 접속 안 함${m.ts ? ' · ' + ago(m.ts) + ' 다녀감' : ''}`}</small></div>
           <span class="btn ${m.online && m.s === 'idle' ? 'primary' : ''} ch-btn">${m.online && m.s === 'idle' ? '도전!' : '📮 도전장'}</span></button>`).join('')
       : `<p class="empty">아직 아무도 없어요. 🔗 가족에게 링크를 보내 주세요!<br><small>한 기기(같은 브라우저)에서는 한 사람만 들어올 수 있어요. 다른 휴대폰이나 태블릿에서 링크를 열고 프로필을 만들면 여기에 나타나요.</small></p>`}</div>`;
+    if (lobHtml === render.last) return;
+    render.last = lobHtml; $('#lob').innerHTML = lobHtml;
     const ni = $('#noinv'); if (ni) ni.onchange = () => { S.settings.noInvites = !ni.checked; save(); online.setStatus(S.settings.noInvites ? 'busy' : 'idle'); };
   };
   app.innerHTML = `<div class="panel lobby"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>🌐 가족 대전실</h2><button class="btn-icon" id="share" title="링크 공유">🔗</button></div>
@@ -1211,7 +1213,7 @@ SCREENS.settings = () => {
     <label class="field">🔔 효과음 <input type="range" min="0" max="1" step="0.05" id="s-sfx" value="${st.sfx}"></label>
     <div class="field">돌 놓기<div class="seg" id="s-tap">${[['auto', '자동'], ['single', '한 번 탭'], ['double', '두 번 탭(실수 방지)']].map(([v, t]) => `<button class="${st.tapMode === v ? 'on' : ''}" data-v2="${v}">${t}</button>`).join('')}</div></div>
     <div class="field">쉬기 알림<div class="seg" id="s-rest">${[[0, '끄기'], [20, '20분'], [30, '30분'], [40, '40분']].map(([v, t]) => `<button class="${st.restMin === v ? 'on' : ''}" data-v2="${v}">${t}</button>`).join('')}</div></div>
-    <label class="check"><input type="checkbox" id="s-warn" ${st.warn ? 'checked' : ''}> ⚠️ 위험 경고 (모험 1~50단계에서 막아야 할 곳 표시)</label>
+    <label class="check"><input type="checkbox" id="s-warn" ${st.warn ? 'checked' : ''}> ⚠️ 위험 알림 (모험 1~20단계는 자리 표시, 21~40단계는 느리가 말로 알려 줘요)</label>
     <label class="check"><input type="checkbox" id="s-sad" ${st.sadFx ? 'checked' : ''}> 🌧️ 졌을 때 슬픈 연출</label>
     <label class="check"><input type="checkbox" id="s-rm" ${st.reduceMotion ? 'checked' : ''}> 🐌 움직임 줄이기</label>
     <h3>🌐 가족 대전 · ☁️ 기록 저장</h3>
