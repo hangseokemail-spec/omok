@@ -182,7 +182,8 @@ small { opacity: .8; }
 
 /* 토스트 */
 #toasts { position: fixed; left: 0; right: 0; top: max(10px, env(safe-area-inset-top)); z-index: 70; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
-.toast { background: rgba(255, 255, 255, .96); border-radius: 16px; padding: 10px 16px; font-size: 17px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); max-width: 92vw; animation: up .25s; pointer-events: auto; text-align: center; }
+.toast { background: rgba(255, 255, 255, .96); border-radius: 16px; padding: 10px 16px; font-size: 17px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); max-width: 92vw; animation: up .25s; pointer-events: none; text-align: center; }
+.toast.clickable { pointer-events: auto; cursor: pointer; }
 .toast.out { opacity: 0; transform: translateY(-10px); transition: all .35s; }
 .toast.ach { background: linear-gradient(#fff8d6, #ffeaa0); border: 2px solid #ffc94a; }
 .toast.ach .ach-i { font-size: 26px; vertical-align: middle; margin-right: 6px; }
@@ -447,3 +448,14 @@ button.member { width: 100%; border: 0; text-align: left; font: inherit; color: 
 .fs-av { position: relative; font-size: 34px; line-height: 1; }
 .fs-av .dot { position: absolute; right: -2px; bottom: 0; width: 12px; height: 12px; border: 2px solid #fff; }
 .fs-m small { font-size: 12px; max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 아이디 */
+.acc-form { display: flex; flex-direction: column; gap: 10px; text-align: left; margin: 10px 0 4px; }
+.acc-form label { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
+.acc-form label small { font-weight: 400; color: #888; }
+.acc-form input { padding: 11px 12px; border-radius: 12px; border: 2px solid #d9d0ff; font: inherit; font-size: 18px; }
+.acc-form input:focus { outline: none; border-color: #7c5cff; }
+.acc-err { color: #e0405a; min-height: 1.2em; margin: 4px 0; font-weight: 700; }
+.acc-hint { display: block; max-width: 560px; width: calc(100% - 24px); margin: 8px auto 0; border: 0; border-radius: 16px; padding: 10px 14px; text-align: left; font: inherit; cursor: pointer; }
+.acc-hint small { color: #666; }
+#create-login { margin-top: 10px; }

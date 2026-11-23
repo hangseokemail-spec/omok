@@ -2,7 +2,7 @@
 // 시험용: 주소에 ?emu=127.0.0.1 을 붙이면 내 컴퓨터의 에뮬레이터에 연결한다.
 import { FIREBASE } from './fbconfig.js';
 
-export const cloud = { lib: null, db: null, uid: null, connected: false };
+export const cloud = { lib: null, db: null, auth: null, uid: null, connected: false };
 const connFns = new Set();
 export const onConn = fn => { connFns.add(fn); return () => connFns.delete(fn); };
 
@@ -18,7 +18,7 @@ export function cloudReady() {
     if (emu) { L.connectAuthEmulator(auth, `http://${emu}:9099`, { disableWarnings: true }); L.connectDatabaseEmulator(db, emu, 9000); }
     await new Promise(res => { const off = L.onAuthStateChanged(auth, () => { off(); res(); }); });
     if (!auth.currentUser) await L.signInAnonymously(auth);
-    Object.assign(cloud, { lib: L, db, uid: auth.currentUser.uid });
+    Object.assign(cloud, { lib: L, db, auth, uid: auth.currentUser.uid });
     L.onValue(L.ref(db, '.info/connected'), s => { cloud.connected = !!s.val(); for (const f of connFns) try { f(cloud.connected); } catch (e) { console.error(e); } });
     return cloud;
   })();

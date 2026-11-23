@@ -1,7 +1,7 @@
 // 오목 별빛 대모험 — 화면과 흐름
 import { VERSION, BUILD_DATE, CHANGELOG } from './version.js';
 import { S, P, save, profiles, newProfile, setActive, deleteProfile, touchDay, addXP, unlock, has, rewardLabel, boxChoices, checkAchievements,
-  applyRating, previewDelta, exportProfile, importProfile, setFamilyCode, rollSeason, today } from './store.js';
+  applyRating, previewDelta, exportProfile, importProfile, setFamilyCode, rollSeason, today, migrate } from './store.js';
 import { WORLDS, MISSIONS, stageInfo, stageSetup, SCENES, sceneById, STONES, BOARDS, EFFECTS, POSES, AVATARS_FREE, AVATARS_MORE, LEVEL_REWARDS,
   levelTitle, xpNeed, tierOf, stepFloor, STEP_POINTS, MAX_STEP, ACHIEVEMENTS, TIER_ANIMALS } from './data.js';
 import { rng32, BLACK, WHITE, createBoard, play } from './engine/core.js';
@@ -16,7 +16,8 @@ import { online } from './online.js';
 import { ART } from './art.js';
 import { pickPhoto, isPhoto } from './photo.js';
 import { LESSONS, WORLD_TIPS, lessonBoard } from './lessons.js';
-import { sync, startSync, stopSync, logGame, loadGames, adoptRemote, deleteRemote } from './sync.js';
+import { ID_RULE, idOk, pwOk, normId, createAccount, login as accountLogin, changePassword, updateAccount, errMsg } from './account.js';
+import { sync, startSync, stopSync, logGame, loadGames, adoptRemote, deleteRemote, pushSoon } from './sync.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -120,6 +121,95 @@ function boot() {
   else { touchDay(p); save(); connectOnline(); go('home'); }
   online.on('dupe', onDupe);
 }
+// ---------------- 아이디·비밀번호 (어느 기기에서든 같은 상태로)
+const famCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+function accForm(m, onOk) {
+  const ok = $('#ac-ok', m.el), err = $('#ac-err', m.el);
+  const run = async () => {
+    err.textContent = ''; ok.disabled = true; const old = ok.textContent; ok.textContent = '잠깐만요…';
+    try { await onOk(msg => { err.textContent = msg; }); } catch (e) { console.warn(e); err.textContent = e.code === 'omok/no-record' ? '이 아이디에 연결된 기록을 못 찾았어요' : errMsg(e); }
+    ok.disabled = false; ok.textContent = old;
+  };
+  ok.onclick = run;
+  m.el.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+  setTimeout(() => $('input', m.el)?.focus(), 100);
+}
+// 아이디로 들어가기
+function showLogin() {
+  const m = modal(`<h2>🔑 아이디로 들어가기</h2><p class="hint-text">다른 기기에서 만든 아이디로 들어오면 레벨·별·업적이 그대로 이어져요.</p>
+    <div class="acc-form"><label>아이디<input id="ac-id" maxlength="12" autocapitalize="off" autocomplete="username" spellcheck="false"></label>
+    <label>비밀번호<input id="ac-pw" type="password" maxlength="30" autocomplete="current-password"></label></div>
+    <p class="acc-err" id="ac-err"></p>
+    <div class="row"><button class="btn" data-v="no">취소</button><button class="btn primary big" id="ac-ok">들어가기</button></div>
+    <p class="hint-text">비밀번호를 잊었으면: 그 프로필이 있는 기기에서 설정 › "아이디 새로 만들기"</p>`, { dismiss: false });
+  accForm(m, async fail => {
+    const id = $('#ac-id', m.el).value, pw = $('#ac-pw', m.el).value;
+    if (!idOk(id)) return fail(`아이디는 ${ID_RULE}예요`);
+    if (!pwOk(pw)) return fail('비밀번호를 써 주세요');
+    const res = await accountLogin(id, pw);
+    m.close('ok');
+    await applyLogin(res);
+  });
+  return m.done;
+}
+async function applyLogin(res) {
+  if (!res.data) { toast('이 아이디의 기록을 아직 못 받았어요. 잠시 뒤 다시 해 주세요'); return; }
+  const before = P();
+  // 이 기기에서 방금 자동으로 만든(아직 한 판도 안 둔) 프로필은 정리
+  if (before && before.pid !== res.pid && before.autoName && !before.stats.games) { try { await deleteRemote(before.pid); } catch (e) {} deleteProfile(before.pid); }
+  if (S.familyCode !== res.fam) { online.disconnect(); stopSync(); setFamilyCode(res.fam); }
+  const fresh = migrate(JSON.parse(res.data)); fresh.upd = res.upd;
+  const local = S.profiles[res.pid];
+  if (!local) S.profiles[res.pid] = fresh;
+  else if ((res.upd || 0) >= (local.upd || 0)) { for (const k of Object.keys(local)) delete local[k]; Object.assign(local, fresh); }
+  const p = S.profiles[res.pid];
+  p.account = { id: res.id }; delete p.autoName;
+  setActive(p.pid); touchDay(p); save(); connectOnline(); go('home');
+  sound.play('levelup'); toast(`${guideFace('clap')} <b>${esc(p.name)}</b>(으)로 들어왔어요! 이어서 해요`, 3000);
+}
+// 지금 프로필에 아이디 만들기
+function showCreateAccount() {
+  const p = P();
+  const m = modal(`<h2>🔑 아이디 만들기</h2><p class="hint-text"><b>${esc(p.name)}</b>의 기록에 아이디를 붙여요. 휴대폰·태블릿·컴퓨터 어디서든 이 아이디로 들어오면 그대로 이어져요.</p>
+    <div class="acc-form"><label>아이디 <small>${ID_RULE}</small><input id="ac-id" maxlength="12" autocapitalize="off" autocomplete="username" spellcheck="false"></label>
+    <label>비밀번호 <small>4자 이상</small><input id="ac-pw" type="password" maxlength="30" autocomplete="new-password"></label>
+    <label>비밀번호 한 번 더<input id="ac-pw2" type="password" maxlength="30" autocomplete="new-password"></label></div>
+    <p class="acc-err" id="ac-err"></p>
+    <div class="row"><button class="btn" data-v="no">취소</button><button class="btn primary big" id="ac-ok">만들기</button></div>
+    <p class="hint-text">비밀번호는 암호화되어 보관돼요. 아이디와 비밀번호는 꼭 기억해 두세요!</p>`, { dismiss: false });
+  accForm(m, async fail => {
+    const id = $('#ac-id', m.el).value, pw = $('#ac-pw', m.el).value, pw2 = $('#ac-pw2', m.el).value;
+    if (!idOk(id)) return fail(`아이디는 ${ID_RULE}로 써 주세요 (띄어쓰기·기호 없이)`);
+    if (!pwOk(pw)) return fail('비밀번호를 4자 이상으로 써 주세요');
+    if (pw !== pw2) return fail('비밀번호 두 개가 달라요');
+    if (!S.familyCode) { setFamilyCode(famCode()); connectOnline(); }
+    const a = await createAccount(id, pw, p, S.familyCode);
+    p.account = { id: a.id }; delete p.autoName; save(); pushSoon();
+    m.close('ok'); sound.play('achieve');
+    await modal(`<div class="waiting"><span class="foe-big">🔑</span><h2>아이디를 만들었어요!</h2><p>아이디 <b>${esc(a.id)}</b></p>
+      <p>다른 기기에서는 처음 화면이나 설정의 <b>"🔑 아이디로 들어가기"</b>를 누르고 이 아이디와 비밀번호를 쓰면 돼요.</p>
+      <div class="row"><button class="btn primary" data-v="ok">알겠어!</button></div></div>`).done;
+    go(cur);
+  });
+  return m.done;
+}
+function showChangePw() {
+  const p = P(); if (!p.account) return;
+  const m = modal(`<h2>🔒 비밀번호 바꾸기</h2><p class="hint-text">아이디 <b>${esc(p.account.id)}</b></p>
+    <div class="acc-form"><label>지금 비밀번호<input id="ac-old" type="password" maxlength="30" autocomplete="current-password"></label>
+    <label>새 비밀번호 <small>4자 이상</small><input id="ac-pw" type="password" maxlength="30" autocomplete="new-password"></label>
+    <label>새 비밀번호 한 번 더<input id="ac-pw2" type="password" maxlength="30" autocomplete="new-password"></label></div>
+    <p class="acc-err" id="ac-err"></p>
+    <div class="row"><button class="btn" data-v="no">취소</button><button class="btn primary big" id="ac-ok">바꾸기</button></div>`, { dismiss: false });
+  accForm(m, async fail => {
+    const old = $('#ac-old', m.el).value, pw = $('#ac-pw', m.el).value, pw2 = $('#ac-pw2', m.el).value;
+    if (!pwOk(pw)) return fail('새 비밀번호를 4자 이상으로 써 주세요');
+    if (pw !== pw2) return fail('새 비밀번호 두 개가 달라요');
+    await changePassword(p.account.id, old, pw);
+    m.close('ok'); toast('🔒 비밀번호를 바꿨어요!');
+  });
+}
+
 // 귀여운 이름을 자동으로 지어 바로 시작 (이름은 홈에서 언제든 바꿀 수 있음)
 const NICK_A = ['반짝', '씩씩', '용감', '콩콩', '말랑', '쌩쌩', '방긋', '튼튼', '날쌘', '포근'];
 const NICK_B = { '🐰': '토끼', '🐻': '곰', '🦊': '여우', '🐯': '호랑이', '🐼': '판다', '🐸': '개구리', '🐱': '고양이', '🐶': '강아지' };
@@ -145,6 +235,7 @@ async function onDupe() {
   if (dupeAsked || (G && !G.over)) return;
   dupeAsked = true;
   const p = P();
+  if (p.account) { await modal(`<p class="big-q">이 아이디(${esc(p.account.id)})로 다른 기기에서도 들어와 있어요</p><p>한 번에 한 기기에서만 하는 게 좋아요. 다른 기기에서 한 기록도 자동으로 합쳐져요.</p><div class="row"><button class="btn primary" data-v="ok">알겠어요</button></div>`).done; return; }
   const v = await modal(`<p class="big-q">'${esc(p.name)}' 프로필이 다른 기기에서도 켜져 있어요</p>
     <p>같은 사람끼리는 서로 안 보이고 대전도 할 수 없어요. 이 기기에서는 다른 사람으로 할까요?</p>
     <div class="col"><button class="btn primary" data-v="new">✨ 이 기기는 새 이름으로 하기</button><button class="btn" data-v="pick">👥 다른 가족 프로필 고르기</button><button class="btn" data-v="no">그대로 두기</button></div>`).done;
@@ -180,10 +271,12 @@ SCREENS.profiles = () => {
   const remoteOnly = Object.values(sync.remote).filter(r => !S.profiles[r.pid]).sort((a, b) => a.name.localeCompare(b.name));
   app.innerHTML = `<div class="panel center-col"><h1 class="logo">⚫ 오목 별빛 대모험 ⚪</h1><p class="sub">누가 할까요?</p>
     <div class="profile-grid">${list.map(p => `<button class="profile-card" data-pid="${p.pid}"><span class="av-big">${avatarOf(p)}</span><b>${esc(p.name)}</b>${titleBadge(p)}${tierBadge(p.rating.step)}</button>`).join('')}
-    <button class="profile-card add" data-add="1"><span class="av-big">➕</span><b>새 프로필</b><small>가족 한 명씩 만들어요</small></button></div>
+    <button class="profile-card add" data-add="1"><span class="av-big">➕</span><b>새 프로필</b><small>가족 한 명씩 만들어요</small></button>
+    <button class="profile-card add" data-login="1"><span class="av-big">🔑</span><b>아이디로 들어가기</b><small>다른 기기에서 만든 아이디</small></button></div>
     ${remoteOnly.length ? `<p class="sub">☁️ 다른 기기에서 하던 가족</p><div class="profile-grid">${remoteOnly.map(r => `<button class="profile-card remote" data-rpid="${esc(r.pid)}"><span class="av-big">${faceOf(r)}</span><b>${esc(r.name)}</b><small>Lv.${+r.level || 1} · 이 기기에서 이어 하기</small></button>`).join('')}</div>` : ''}
     ${S.familyCode && sync.state === 'connecting' ? '<p class="hint-text">☁️ 가족 기록을 불러오는 중…</p>' : ''}</div>`;
   app.onclick = async e => {
+    if (e.target.closest('[data-login]')) { showLogin(); return; }
     const rc = e.target.closest('[data-rpid]');
     if (rc) {
       const r = sync.remote[rc.dataset.rpid]; if (!r) return;
@@ -208,6 +301,7 @@ SCREENS.create = () => {
     <div class="photo-row"><span>내 사진으로 하기</span><button class="btn small" id="ph-album">🖼️ 사진함</button><button class="btn small" id="ph-cam">📷 사진 찍기</button></div>
     <label class="field">이름 (8글자까지)<input id="nm" maxlength="8" placeholder="예: 별명" autocomplete="off"></label>
     <div class="row"><button class="btn" id="cancel" ${profiles().length ? '' : 'hidden'}>돌아가기</button><button class="btn primary big" id="ok">시작하기!</button></div>
+    <button class="btn small" id="create-login">🔑 아이디가 있어요</button>
     <p class="hint-text">이름은 가족 대전실에서 다른 사람에게도 보여요.</p></div>`;
   app.onclick = e => {
     const a = e.target.closest('[data-a]');
@@ -221,6 +315,7 @@ SCREENS.create = () => {
   $('#ph-album').onclick = () => getPhoto('album');
   $('#ph-cam').onclick = () => getPhoto('camera');
   $('#cancel').onclick = () => go('profiles');
+  if ($('#create-login')) $('#create-login').onclick = () => showLogin();
   $('#ok').onclick = () => {
     const name = $('#nm').value.trim();
     if (!name) { toast('이름을 써 주세요'); $('#nm').focus(); return; }
@@ -246,7 +341,9 @@ SCREENS.home = () => {
       <div class="me-info"><b class="me-name">${esc(p.name)}</b> ${titleBadge(p)}${xpBar(p)}<div class="me-sub">${tierBadge(p.rating.step, p.rating.r)} · 📅 도장 ${p.days.length}개</div></div>
     </div>
     ${p.autoName ? `<div class="name-card glass"><span>내 이름 <b>${esc(p.name)}</b> (자동으로 지었어요)</span><input id="nm2" maxlength="8" placeholder="진짜 이름이나 별명" autocomplete="off"><button class="btn small primary" id="nm2ok">정하기</button>
-      ${Object.values(sync.remote).some(r => !S.profiles[r.pid]) ? '<button class="btn small" id="mine">다른 기기에서 하던 사람이에요</button>' : ''}</div>` : ''}
+      <button class="btn small" id="haveid">🔑 아이디가 있어요</button>
+      ${Object.values(sync.remote).some(r => !S.profiles[r.pid]) ? '<button class="btn small" id="mine">다른 기기에서 하던 사람이에요</button>' : ''}</div>`
+      : !p.account ? `<button class="acc-hint glass" id="mkid">🔑 <b>아이디 만들기</b> <small>— 어떤 기기에서든 이 기록 그대로 이어 해요</small></button>` : ''}
     ${S.familyCode ? '<div class="fam-strip" id="famstrip"></div>' : ''}
     ${p.boxes > 0 ? `<button class="btn gift" id="box">🎁 선택 상자 ${p.boxes}개 열기!</button>` : ''}
     <h1 class="logo small">⚫ 오목 별빛 대모험 ⚪</h1>
@@ -281,6 +378,8 @@ SCREENS.home = () => {
   if ($('#famstrip')) $('#famstrip').onclick = e => { const b = e.target.closest('[data-ch]'); if (b) challenge(b.dataset.ch); };
   if ($('#nm2ok')) $('#nm2ok').onclick = () => { const v = $('#nm2').value.trim(); if (!v) { $('#nm2').focus(); return; } p.name = v.slice(0, 8); delete p.autoName; save(); online.publishProfile(p); toast(`반가워요, ${esc(p.name)}!`); go('home'); };
   if ($('#mine')) $('#mine').onclick = () => go('profiles');
+  if ($('#haveid')) $('#haveid').onclick = () => showLogin();
+  if ($('#mkid')) $('#mkid').onclick = () => showCreateAccount();
   const off = online.on('members', () => { if (cur === 'home') { strip(); const el = $('#on small'); if (el && S.familyCode) el.innerHTML = online.state === 'on' ? `<span class="dot on"></span>${online.list().filter(m => m.online).length}명 접속 중` : '연결 중…'; } });
   const off2 = online.on('state', () => online.emit('members'));
   cleanups.push(off, off2);
@@ -1265,6 +1364,11 @@ SCREENS.settings = () => {
     <label class="check"><input type="checkbox" id="s-warn" ${st.warn ? 'checked' : ''}> ⚠️ 위험 알림 (모험 1~20단계는 자리 표시, 21~40단계는 느리가 말로 알려 줘요)</label>
     <label class="check"><input type="checkbox" id="s-sad" ${st.sadFx ? 'checked' : ''}> 🌧️ 졌을 때 슬픈 연출</label>
     <label class="check"><input type="checkbox" id="s-rm" ${st.reduceMotion ? 'checked' : ''}> 🐌 움직임 줄이기</label>
+    <h3>🔑 아이디·비밀번호</h3>
+    ${p.account ? `<p class="sync-line">아이디 <b>${esc(p.account.id)}</b> — 다른 기기에서 "🔑 아이디로 들어가기"로 들어오면 지금 상태 그대로 이어져요</p>
+      <div class="row wrap"><button class="btn" id="s-pw">🔒 비밀번호 바꾸기</button><button class="btn" id="s-acc">아이디 새로 만들기</button><button class="btn" id="s-login">다른 아이디로 들어가기</button></div>`
+    : `<p class="sync-line">아이디를 만들면 휴대폰·태블릿·컴퓨터 어디서든 같은 아이디로 들어와 그대로 이어 할 수 있어요</p>
+      <div class="row wrap"><button class="btn primary" id="s-acc">🔑 아이디 만들기</button><button class="btn" id="s-login">아이디로 들어가기</button></div>`}
     <h3>🌐 가족 대전 · ☁️ 기록 저장</h3>
     <p class="sync-line">${syncLine()}</p>
     <label class="field">가족 코드<div class="row"><input id="s-fc" value="${esc(S.familyCode || '')}" placeholder="없음"><button class="btn" id="s-fc-ok">저장</button></div></label>
@@ -1285,7 +1389,7 @@ SCREENS.settings = () => {
   $('#s-warn').onchange = e => { st.warn = e.target.checked; save(); };
   $('#s-sad').onchange = e => { st.sadFx = e.target.checked; save(); };
   $('#s-rm').onchange = e => { st.reduceMotion = e.target.checked; save(); homeScene(); };
-  $('#s-fc-ok').onclick = () => { const v = $('#s-fc').value.trim(); setFamilyCode(v || null); online.disconnect(); stopSync(); if (v) connectOnline(); toast('저장했어요'); go('settings'); };
+  $('#s-fc-ok').onclick = () => { const v = $('#s-fc').value.trim(); setFamilyCode(v || null); online.disconnect(); stopSync(); if (v) { connectOnline(); if (p.account) updateAccount({ fam: S.familyCode }).catch(() => {}); } toast('저장했어요'); go('settings'); };
   const offSync = sync.on('state', () => { const el = $('.sync-line'); if (el) el.innerHTML = syncLine(); }); cleanups.push(offSync);
   if ($('#s-share')) $('#s-share').onclick = shareLink;
   $('#s-nm-ok').onclick = () => { const v = $('#s-nm').value.trim(); if (!v) return; p.name = v.slice(0, 8); save(); online.publishProfile(p); toast('이름을 바꿨어요'); };
@@ -1308,6 +1412,9 @@ SCREENS.settings = () => {
     deleteProfile(p.pid); go(profiles().length || S.familyCode ? 'profiles' : 'create');
   };
   $('#s-log').onclick = showChangelog;
+  $('#s-acc').onclick = () => showCreateAccount();
+  $('#s-login').onclick = () => showLogin();
+  if ($('#s-pw')) $('#s-pw').onclick = () => showChangePw();
   $('#s-reset').onclick = async () => {
     if (!(await confirmBox(`${esc(p.name)}의 모험을 1단계부터 다시 할까요?<br><small>단계 별과 보스 기록만 지워져요. 레벨·업적·꾸미기·대전 점수는 그대로예요.</small>`, '처음부터', '취소'))) return;
     p.stages = {}; p.bosses = []; p.stageLoss = {}; p.lessons = []; save();

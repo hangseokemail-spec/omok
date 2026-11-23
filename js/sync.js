@@ -60,6 +60,7 @@ export function stopSync() { for (const f of offs) try { f(); } catch (e) {} off
 
 // 저장할 때마다(조금 모았다가) 바뀐 프로필만 올린다
 function schedule(ms = 1200) { clearTimeout(timer); timer = setTimeout(pushProfiles, ms); }
+export const pushSoon = () => schedule(100);
 onSave(() => { if (fam) schedule(); });
 
 async function pushProfiles() {

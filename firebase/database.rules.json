@@ -17,7 +17,9 @@
             "$k": {
               ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && !data.exists()",
               ".validate": "newData.hasChildren(['t', 'mode', 'res']) && newData.child('t').isNumber()",
-              "mv": { ".validate": "newData.isString() && newData.val().length < 2000" }
+              "mv": {
+                ".validate": "newData.isString() && newData.val().length < 2000"
+              }
             }
           }
         },
@@ -25,7 +27,9 @@
           "$pid": {
             ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/)",
             ".validate": "newData.hasChildren(['name', 'ts']) && newData.child('name').isString() && newData.child('name').val().length <= 16",
-            "photo": { ".validate": "newData.isString() && newData.val().length < 120000" }
+            "photo": {
+              ".validate": "newData.isString() && newData.val().length < 120000"
+            }
           }
         },
         "on": {
@@ -51,6 +55,13 @@
             }
           }
         }
+      }
+    },
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['id', 'fam', 'pid']) && newData.child('id').isString() && newData.child('id').val().length <= 12 && newData.child('fam').isString() && newData.child('fam').val().matches(/^[a-z0-9-]{6,24}$/)"
       }
     }
   }
