@@ -13,6 +13,8 @@ const LETTER_DAYS = 3;
 
 class Online {
   constructor() { this.members = new Map(); this.h = {}; this.state = 'off'; this.game = null; this.status = 'idle'; this.lastSeen = {}; this.offs = []; this.gen = 0; this.gameOff = null; this.offset = 0; }
+  // 이 창(기기)을 구분하는 표 — 같은 프로필이 두 기기에서 켜져 있는지 알아내려고
+  get dev() { if (!this._dev) { try { this._dev = sessionStorage.getItem('omok-dev') || rid(6); sessionStorage.setItem('omok-dev', this._dev); } catch (e) { this._dev = rid(6); } } return this._dev; }
   // 서버 시각(기기마다 시계가 달라도 같은 기준으로 비교)
   now() { return Date.now() + this.offset; }
   stamp() { return this.L ? this.L.serverTimestamp() : Date.now(); }
@@ -39,7 +41,12 @@ class Online {
     const L = c.lib, R = p => famRef(family, p), add = f => this.offs.push(f);
     this.L = L; this.R = R;
     const card = (s, gone) => { const id = s.key; if (gone) this.members.delete(id); else this.members.set(id, { ...(this.members.get(id) || {}), profile: s.val() }); this.emit('members'); };
-    const on = (s, gone) => { const id = s.key, v = gone ? null : s.val(); this.members.set(id, { ...(this.members.get(id) || {}), online: !!v, s: v?.s || 'off', ts: v?.ts || 0 }); this.emit('members'); };
+    const on = (s, gone) => {
+      const id = s.key, v = gone ? null : s.val();
+      // 내 프로필이 다른 기기에서도 켜져 있으면 알림
+      if (id === this.me?.pid && v && v.dev && v.dev !== this.dev) { this.emit('dupe', v); return; }
+      this.members.set(id, { ...(this.members.get(id) || {}), online: !!v, s: v?.s || 'off', ts: v?.ts || 0 }); this.emit('members');
+    };
     add(L.onChildAdded(R('card'), s => card(s))); add(L.onChildChanged(R('card'), s => card(s))); add(L.onChildRemoved(R('card'), s => card(s, true)));
     add(L.onChildAdded(R('on'), s => on(s))); add(L.onChildChanged(R('on'), s => on(s))); add(L.onChildRemoved(R('on'), s => on(s, true)));
     // 받은 편지함: 읽자마자 지운다
@@ -54,7 +61,9 @@ class Online {
     // 연결될 때마다: 끊기면 접속 표시를 지우도록 서버에 맡겨 두고, 내 카드·상태를 올린다
     add(L.onValue(L.ref(c.db, '.info/connected'), s => {
       if (s.val()) {
-        L.onDisconnect(R('on/' + this.me.pid)).remove().then(() => { this.publishProfile(); this.setStatus(this.status); }).catch(() => {});
+        // 같은 프로필이 다른 기기에서 이미 켜져 있는지 먼저 본다
+        L.get(R('on/' + this.me.pid)).then(s => { const v = s.val(); if (v && v.dev && v.dev !== this.dev && this.now() - (+v.ts || 0) < STALE) this.emit('dupe', v); }).catch(() => {})
+          .finally(() => L.onDisconnect(R('on/' + this.me.pid)).remove().then(() => { this.publishProfile(); this.setStatus(this.status); }).catch(() => {}));
         this.setState('on');
       } else if (this.state === 'on') this.setState('reconnecting');
     }));
@@ -90,7 +99,7 @@ class Online {
     if (this.me.photo && this.me.showPhoto !== false && isPhoto(this.me.photo)) card.photo = this.me.photo;
     this.L.set(this.R('card/' + this.me.pid), card).catch(() => {});
   }
-  setStatus(s) { this.status = s; if (this.me && this.ready()) this.L.set(this.R('on/' + this.me.pid), { s, ts: this.stamp() }).catch(() => {}); }
+  setStatus(s) { this.status = s; if (this.me && this.ready()) this.L.set(this.R('on/' + this.me.pid), { s, ts: this.stamp(), dev: this.dev }).catch(() => {}); }
   photoOf(pid) { const ph = this.members.get(pid)?.profile?.photo; return isPhoto(ph) ? ph : null; }
 
   list() {
@@ -117,8 +126,8 @@ class Online {
   onInbox(m) {
     if (m.from?.pid) m.from.photo = this.photoOf(m.from.pid);
     if (m.t === 'inv') {
-      if (this.status !== 'idle' || this.game) { this.push('in/' + m.from.pid, { t: 'dec', id: m.id, from: this.snapshot(), to: m.from.pid, busy: true, ts: this.stamp() }); return; }
-      if (this.now() - m.ts > 45000) return;
+      if ((this.status !== 'idle' && this.status !== 'adventure') || this.game) { this.push('in/' + m.from.pid, { t: 'dec', id: m.id, from: this.snapshot(), to: m.from.pid, busy: true, ts: this.stamp() }); return; }
+      if (this.now() - m.ts > 60000) return;
       this.emit('invite', m);
     } else if (m.t === 'letter') this.emit('letter', m);
     else if (m.t === 'cancel') this.emit('cancel', m);

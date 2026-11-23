@@ -434,3 +434,16 @@ button.member { width: 100%; border: 0; text-align: left; font: inherit; color: 
 .member.off .ch-btn { background: #f3efff; }
 .lobby-tip { margin: 4px 0 8px; }
 .empty small { color: #777; line-height: 1.5; }
+
+/* 홈: 이름 정하기, 가족 대전 줄 */
+.name-card { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 10px 12px; border-radius: 16px; margin: 8px auto 0; max-width: 560px; font-size: 15px; }
+.name-card input { flex: 1; min-width: 120px; padding: 8px 10px; border-radius: 12px; border: 2px solid #d9d0ff; font: inherit; }
+.fam-strip { max-width: 560px; margin: 10px auto 0; padding: 10px 12px; border-radius: 18px; background: rgba(255,255,255,.88); box-shadow: 0 4px 12px rgba(0,0,0,.08); text-align: left; }
+.fs-title { font-size: 15px; }
+.fs-empty { display: block; color: #777; margin-top: 4px; }
+.fs-row { display: flex; gap: 8px; overflow-x: auto; padding: 6px 2px 2px; }
+.fs-m { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; border: 0; background: #f6f3ff; border-radius: 14px; padding: 6px 8px; min-width: 64px; font: inherit; opacity: .6; }
+.fs-m.on { opacity: 1; background: #eafff1; box-shadow: 0 0 0 2px #39c46b inset; }
+.fs-av { position: relative; font-size: 34px; line-height: 1; }
+.fs-av .dot { position: absolute; right: -2px; bottom: 0; width: 12px; height: 12px; border: 2px solid #fff; }
+.fs-m small { font-size: 12px; max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

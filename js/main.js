@@ -115,8 +115,41 @@ function boot() {
   homeScene();
   const p = P();
   if (S.familyCode) startSync();
-  if (!p) go(profiles().length || S.familyCode ? 'profiles' : 'create');
+  if (!p && !profiles().length && S.familyCode) autoProfile();
+  else if (!p) go(profiles().length || S.familyCode ? 'profiles' : 'create');
   else { touchDay(p); save(); connectOnline(); go('home'); }
+  online.on('dupe', onDupe);
+}
+// 귀여운 이름을 자동으로 지어 바로 시작 (이름은 홈에서 언제든 바꿀 수 있음)
+const NICK_A = ['반짝', '씩씩', '용감', '콩콩', '말랑', '쌩쌩', '방긋', '튼튼', '날쌘', '포근'];
+const NICK_B = { '🐰': '토끼', '🐻': '곰', '🦊': '여우', '🐯': '호랑이', '🐼': '판다', '🐸': '개구리', '🐱': '고양이', '🐶': '강아지' };
+function autoProfile() {
+  const taken = new Set([...profiles().map(x => x.name), ...online.list().map(x => x.name), ...Object.values(sync.remote).map(x => x.name)]);
+  let av, name;
+  for (let i = 0; i < 30; i++) {
+    av = AVATARS_FREE[(Math.random() * AVATARS_FREE.length) | 0];
+    name = NICK_A[(Math.random() * NICK_A.length) | 0] + NICK_B[av];
+    if (!taken.has(name)) break;
+    name = name.slice(0, 6) + ((Math.random() * 90 + 10) | 0);
+  }
+  const np = newProfile(name.slice(0, 8), av); np.autoName = true;
+  touchDay(np); const got = checkAchievements(np, null); save();
+  connectOnline(); go('home');
+  toast(`${guideFace('clap')} <b>${esc(np.name)}</b>(으)로 들어왔어요! 위에서 이름을 바꿀 수 있어요`, 3500);
+  showAchievements(got);
+  return np;
+}
+// 같은 프로필이 다른 기기에서도 켜져 있으면 서로 안 보이니 알려 준다
+let dupeAsked = false;
+async function onDupe() {
+  if (dupeAsked || (G && !G.over)) return;
+  dupeAsked = true;
+  const p = P();
+  const v = await modal(`<p class="big-q">'${esc(p.name)}' 프로필이 다른 기기에서도 켜져 있어요</p>
+    <p>같은 사람끼리는 서로 안 보이고 대전도 할 수 없어요. 이 기기에서는 다른 사람으로 할까요?</p>
+    <div class="col"><button class="btn primary" data-v="new">✨ 이 기기는 새 이름으로 하기</button><button class="btn" data-v="pick">👥 다른 가족 프로필 고르기</button><button class="btn" data-v="no">그대로 두기</button></div>`).done;
+  if (v === 'new') { online.disconnect(); autoProfile(); }
+  else if (v === 'pick') go('profiles');
 }
 let pendingUpdate = false;
 async function checkUpdate() {
@@ -212,6 +245,9 @@ SCREENS.home = () => {
       <button class="av-big nosnd" id="swap" title="프로필 바꾸기">${avatarOf(p)}</button>
       <div class="me-info"><b class="me-name">${esc(p.name)}</b> ${titleBadge(p)}${xpBar(p)}<div class="me-sub">${tierBadge(p.rating.step, p.rating.r)} · 📅 도장 ${p.days.length}개</div></div>
     </div>
+    ${p.autoName ? `<div class="name-card glass"><span>내 이름 <b>${esc(p.name)}</b> (자동으로 지었어요)</span><input id="nm2" maxlength="8" placeholder="진짜 이름이나 별명" autocomplete="off"><button class="btn small primary" id="nm2ok">정하기</button>
+      ${Object.values(sync.remote).some(r => !S.profiles[r.pid]) ? '<button class="btn small" id="mine">다른 기기에서 하던 사람이에요</button>' : ''}</div>` : ''}
+    ${S.familyCode ? '<div class="fam-strip" id="famstrip"></div>' : ''}
     ${p.boxes > 0 ? `<button class="btn gift" id="box">🎁 선택 상자 ${p.boxes}개 열기!</button>` : ''}
     <h1 class="logo small">⚫ 오목 별빛 대모험 ⚪</h1>
     ${Object.keys(ART.foe).length ? `<div class="mascots">${['1-2', '3-0', '10-2', '2-2', '4-2'].map((k, i) => ART.foe[k] ? `<span style="--i:${i}">${img(ART.foe[k])}</span>` : '').join('')}<span style="--i:5">${guideFace('base')}</span></div>` : ''}
@@ -233,7 +269,19 @@ SCREENS.home = () => {
   $('#cus').onclick = () => go('custom');
   $('#set').onclick = () => go('settings');
   if ($('#box')) $('#box').onclick = () => openBox();
-  const off = online.on('members', () => { if (cur === 'home') { const el = $('#on small'); if (el && S.familyCode) el.innerHTML = online.state === 'on' ? `<span class="dot on"></span>${online.list().filter(m => m.online).length}명 접속 중` : '연결 중…'; } });
+  // 이 링크로 들어온 가족: 접속한 사람 먼저. 누르면 바로 대전 신청
+  const strip = () => {
+    const el = $('#famstrip'); if (!el) return;
+    const list = online.list();
+    const html = list.length ? `<b class="fs-title">👨‍👩‍👧 가족 대전 — 눌러서 도전!</b><div class="fs-row">${list.map(m => `<button class="fs-m ${m.online ? 'on' : ''}" data-ch="${esc(m.pid)}"><span class="fs-av">${faceOf(m)}<i class="dot ${m.online ? 'on' : ''}"></i></span><small>${esc(m.name)}</small></button>`).join('')}</div>`
+      : `<b class="fs-title">👨‍👩‍👧 가족 대전</b><small class="fs-empty">${online.state === 'on' ? '다른 기기에서 이 링크를 열면 여기에 바로 나타나요' : '연결 중…'}</small>`;
+    if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
+  };
+  strip();
+  if ($('#famstrip')) $('#famstrip').onclick = e => { const b = e.target.closest('[data-ch]'); if (b) challenge(b.dataset.ch); };
+  if ($('#nm2ok')) $('#nm2ok').onclick = () => { const v = $('#nm2').value.trim(); if (!v) { $('#nm2').focus(); return; } p.name = v.slice(0, 8); delete p.autoName; save(); online.publishProfile(p); toast(`반가워요, ${esc(p.name)}!`); go('home'); };
+  if ($('#mine')) $('#mine').onclick = () => go('profiles');
+  const off = online.on('members', () => { if (cur === 'home') { strip(); const el = $('#on small'); if (el && S.familyCode) el.innerHTML = online.state === 'on' ? `<span class="dot on"></span>${online.list().filter(m => m.online).length}명 접속 중` : '연결 중…'; } });
   const off2 = online.on('state', () => online.emit('members'));
   cleanups.push(off, off2);
 };
@@ -361,7 +409,7 @@ SCREENS.game = () => {
   const sc = setScene(ctx.sceneId);
   const st = p.stats; st.scenes = st.scenes || []; if (!st.scenes.includes(sc.id)) { st.scenes.push(sc.id); save(); }
   sound.bgm(ctx.info?.boss ? 'park' : sc.bgm);
-  if (ctx.mode !== 'online') online.setStatus('busy');
+  if (ctx.mode !== 'online') online.setStatus(S.settings.noInvites ? 'busy' : 'adventure'); // 모험·둘이 하기 중에도 신청은 받는다
   playT0 = Date.now();
   const pl = c => g.players[c];
   const info = ctx.info;
@@ -918,7 +966,7 @@ SCREENS.lobby = () => {
     if (cur !== 'lobby') return;
     const list = online.list();
     const st = { on: '<span class="dot on"></span>연결됨', connecting: '<span class="dot"></span>연결 중…', reconnecting: '<span class="dot"></span>다시 연결 중…', error: '⚠️ 연결 안 됨', off: '<span class="dot"></span>꺼짐' }[online.state] || '';
-    const statusTxt = s => s === 'playing' ? '🔴 대국 중' : s === 'busy' ? '🟡 바빠요' : '🟢 지금 접속 중';
+    const statusTxt = s => s === 'playing' ? '🔴 대국 중' : s === 'busy' ? '🟡 신청 안 받음' : s === 'adventure' ? '🟢 모험 중 (신청 가능)' : '🟢 지금 접속 중';
     const ago = ts => { const m = Math.max(0, Math.round((online.now() - (+ts || 0)) / 60000)); return !ts ? '' : m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전`; };
     const onN = list.filter(m => m.online).length;
     const lobHtml = `
@@ -929,8 +977,8 @@ SCREENS.lobby = () => {
       <div class="members">${list.length ? list.map(m => `<button class="member ${m.online ? '' : 'off'}" data-ch="${esc(m.pid)}">
           <span class="av-mid">${faceOf(m)}</span>
           <div class="m-info"><b>${esc(m.name)}</b> <span class="lv-badge">Lv.${+m.level || 1}</span><div>${tierBadge(+m.step || 0, +m.r || 1000)}</div><small>${m.online ? statusTxt(m.s) : `⚪ 접속 안 함${m.ts ? ' · ' + ago(m.ts) + ' 다녀감' : ''}`}</small></div>
-          <span class="btn ${m.online && m.s === 'idle' ? 'primary' : ''} ch-btn">${m.online && m.s === 'idle' ? '도전!' : '📮 도전장'}</span></button>`).join('')
-      : `<p class="empty">아직 아무도 없어요. 🔗 가족에게 링크를 보내 주세요!<br><small>한 기기(같은 브라우저)에서는 한 사람만 들어올 수 있어요. 다른 휴대폰이나 태블릿에서 링크를 열고 프로필을 만들면 여기에 나타나요.</small></p>`}</div>`;
+          <span class="btn ${canAsk(m) ? 'primary' : ''} ch-btn">${canAsk(m) ? '도전!' : '📮 도전장'}</span></button>`).join('')
+      : `<p class="empty">아직 이 링크로 들어온 다른 사람이 없어요.<br><small>다른 휴대폰이나 태블릿에서 같은 링크를 열면 바로 여기에 나타나요.</small></p>`}</div>`;
     if (lobHtml === render.last) return;
     render.last = lobHtml; $('#lob').innerHTML = lobHtml;
     const ni = $('#noinv'); if (ni) ni.onchange = () => { S.settings.noInvites = !ni.checked; save(); online.setStatus(S.settings.noInvites ? 'busy' : 'idle'); };
@@ -950,9 +998,10 @@ async function shareLink() {
   try { if (navigator.share) { await navigator.share({ title: '오목 별빛 대모험', text: '가족 대전실로 와요!', url }); return; } } catch (e) {}
   try { await navigator.clipboard.writeText(url); toast('🔗 링크를 복사했어요!'); } catch (e) { modal(`<p>이 링크를 보내 주세요:</p><input class="copy" value="${esc(url)}" readonly><div class="row"><button class="btn" data-v="ok">닫기</button></div>`); }
 }
+const canAsk = m => m && m.online && (m.s === 'idle' || m.s === 'adventure');
 async function challenge(pid) {
   const p = P(), m = online.list().find(x => x.pid === pid); if (!m) return;
-  if (!(m.online && m.s === 'idle')) {
+  if (!(canAsk(m))) {
     const why = !m.online ? '지금 접속해 있지 않아요.' : m.s === 'playing' ? '지금 다른 대국 중이에요.' : '지금은 신청을 받지 않아요.';
     const v = await modal(`<div class="stage-head"><span class="foe-big">${faceOf(m)}</span><div><h2>${esc(m.name)}</h2><p>${why}</p></div></div>
       <p>📮 <b>도전장</b>을 남기면 ${esc(m.name)}가 게임을 열 때 알려 줘요. (3일 동안)</p>
@@ -975,7 +1024,7 @@ async function challenge(pid) {
   online.invite(pid, mode, speed);
   p.stats.invitesSent++; const got = checkAchievements(p, null); save(); showAchievements(got);
   sound.play('open');
-  let left = 15;
+  let left = 30;
   const wm = modal(`<div class="waiting"><span class="foe-big pulse">${faceOf(m)}</span><h2>${esc(m.name)}에게 신청했어요!</h2><p>대답을 기다리는 중… <b id="wl">${left}</b>초</p>
     <div class="row"><button class="btn" data-v="cancel">신청 취소</button></div></div>`, { dismiss: false });
   const timer = setInterval(() => { left--; const el = $('#wl', wm.el); if (el) el.textContent = left; if (left <= 0) { wm.close('timeout'); } }, 1000);
@@ -1006,18 +1055,18 @@ async function showLetters() {
   setTimeout(showLetters, 400);
 }
 async function onInvite(inv) {
-  if (G && !G.over) { online.respond(inv, false); return; }
-  if (inviteModal) { online.respond(inv, false); return; }
+  if ((G && !G.over && gctx?.mode === 'online') || inviteModal) { online.respond(inv, false); return; }
+  const playing = G && !G.over;
   sound.jingle('invite', 1500); sound.play('invite');
-  let left = 15;
+  let left = 30;
   inviteModal = modal(`<div class="waiting"><span class="foe-big pulse">${faceOf(inv.from)}</span><h2>${esc(inv.from.name)}가 대전을 신청했어요!</h2>
-    <p>${inv.mode === 'rank' ? '🏅 랭크전' : '🕊️ 친선전'} · 한 수 ${+inv.speed}초 · ${tierOf(+inv.from.step || 0).label}</p><p><b id="il">${left}</b>초 안에 대답해요</p>
+    <p>${inv.mode === 'rank' ? '🏅 랭크전' : '🕊️ 친선전'} · 한 수 ${+inv.speed}초 · ${tierOf(+inv.from.step || 0).label}</p><p><b id="il">${left}</b>초 안에 대답해요</p>${playing ? '<p class="hint-text">수락하면 지금 하던 판은 그만두고 바로 시작해요</p>' : ''}
     <div class="row"><button class="btn" data-v="no">다음에</button><button class="btn primary big" data-v="yes">좋아, 하자!</button></div></div>`, { dismiss: false });
   const timer = setInterval(() => { left--; const el = $('#il', inviteModal?.el); if (el) el.textContent = left; if (left <= 0) inviteModal?.close('no'); }, 1000);
   const v = await inviteModal.done; clearInterval(timer); inviteModal = null;
   if (v === 'gone') return;
   online.respond(inv, v === 'yes');
-  if (v === 'yes') { const p = P(); p.stats.invitesAccepted++; const got = checkAchievements(p, null); save(); showAchievements(got); toast('곧 시작해요!'); }
+  if (v === 'yes') { if (G && !G.over && gctx?.mode !== 'online') { G.destroy(); G = null; setSad(false); } const p = P(); p.stats.invitesAccepted++; const got = checkAchievements(p, null); save(); showAchievements(got); toast('곧 시작해요!'); }
 }
 async function onOnlineStart(og) {
   const p = P();
