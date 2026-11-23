@@ -133,7 +133,31 @@ def main():
         if not os.path.exists(src): print('없음:', item['file']); continue
         im = to_rgba_with_alpha(Image.open(src))
         names = item['names']
-        if 'grid' in item:
+        if 'grid' in item and item.get('cell'):
+            # 칸 단위로 자르기: 반짝이·물보라처럼 떨어진 조각까지 그 칸에 있는 건 모두 포함
+            # (조각마다 무게중심이 있는 칸으로 보내고, 그 칸의 조각만 남긴 그림을 만든다 → 칸 경계를 넘어도 안 잘림)
+            from scipy import ndimage
+            cols, rows = item['grid']
+            cw, ch = im.width / cols, im.height / rows
+            arr = np.array(im)
+            # 진한 부분(알파>160)으로 조각을 나눈다. 시트 전체에 옅은 빛 번짐이 깔려 있어도 캐릭터끼리 안 붙게.
+            lab, n = ndimage.label(arr[:, :, 3] > 160, structure=np.ones((3, 3)))
+            cents = ndimage.center_of_mass(np.ones_like(lab), lab, range(1, n + 1))
+            cell_of = np.zeros(n + 1, int) - 1
+            for i, (cy, cx) in enumerate(cents, 1):
+                cell_of[i] = min(rows - 1, int(cy // ch)) * cols + min(cols - 1, int(cx // cw))
+            pieces = []
+            for k in range(cols * rows):
+                core = np.isin(lab, np.where(cell_of == k)[0])
+                if not core.any(): pieces.append(None); continue
+                # 가장자리(부드러운 테두리·은은한 빛)는 진한 부분 근처 12px만 살리고, 멀리 깔린 번짐은 버린다
+                al = arr[:, :, 3]
+                keep = (ndimage.binary_dilation(core, iterations=3) & (al > 0)) | (ndimage.binary_dilation(core, iterations=12) & (al > 110))
+                part = arr.copy(); part[~keep, 3] = 0
+                ys, xs = np.where(keep)
+                pieces.append(Image.fromarray(part).crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)))
+            print(f"{item['file']}: 칸 단위 {cols}x{rows}, 조각 {n}개")
+        elif 'grid' in item:
             cols, rows = item['grid']
             boxes = components(np.array(im.getchannel('A')))
             ordered = grid_order(boxes, cols, rows, *im.size)

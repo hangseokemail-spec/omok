@@ -338,3 +338,20 @@ small { opacity: .8; }
 
 @media (max-height: 640px) { .pl .av { font-size: 26px; } .controls .ctl { padding: 7px 4px; font-size: 15px; } .hud-mid small { display: none; } }
 @media (prefers-reduced-motion: reduce) { .a-sway, .a-bob, .a-spin, .a-spin-slow, .a-pulse, .a-swing, .a-walk, .a-fly { animation: none; } }
+
+/* 캐릭터 그림 */
+.avimg { user-select: none; -webkit-user-drag: none; }
+.toast-face { font-size: 28px; vertical-align: middle; }
+.rest-guide { font-size: .6em; margin-left: 6px; }
+.mascots { display: flex; justify-content: center; gap: 4px; font-size: clamp(38px, 9vw, 58px); margin: -4px 0 8px; }
+.mascots span { animation: bob 2.4s ease-in-out infinite; animation-delay: calc(var(--i) * -0.4s); filter: drop-shadow(0 4px 4px rgba(0,0,0,.15)); }
+.node .avimg { width: 1.15em; height: 1.15em; }
+.pl .av .avimg { filter: drop-shadow(0 2px 2px rgba(0,0,0,.2)); }
+.turtle .tt .avimg { width: 1.3em; height: 1.3em; }
+.banner .avimg { width: 1.6em; height: 1.6em; vertical-align: middle; }
+
+.stage-head .foe-big .avimg { width: 1.5em; height: 1.5em; }
+.stage-head.is-boss { flex-direction: column; text-align: center; gap: 4px; }
+.stage-head.is-boss .foe-big { font-size: 64px; line-height: 1; }
+.stage-head.is-boss .foe-big .avimg { width: 2.2em; height: 2.2em; animation: bob 2.4s ease-in-out infinite; filter: drop-shadow(0 6px 8px rgba(0,0,0,.2)); }
+.node.boss .avimg { width: 1.35em; height: 1.35em; }

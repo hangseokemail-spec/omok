@@ -161,6 +161,7 @@ SCREENS.home = () => {
     </div>
     ${p.boxes > 0 ? `<button class="btn gift" id="box">🎁 선택 상자 ${p.boxes}개 열기!</button>` : ''}
     <h1 class="logo small">⚫ 오목 별빛 대모험 ⚪</h1>
+    ${Object.keys(ART.foe).length ? `<div class="mascots">${['1-2', '3-0', '10-2', '2-2', '4-2'].map((k, i) => ART.foe[k] ? `<span style="--i:${i}">${img(ART.foe[k])}</span>` : '').join('')}<span style="--i:5">${guideFace('base')}</span></div>` : ''}
     <div class="menu-grid">
       <button class="menu-btn m-adv" id="adv"><span>🗺️</span><b>모험</b><small>${next}단계 도전!</small></button>
       <button class="menu-btn m-two" id="two"><span>👫</span><b>둘이 하기</b><small>한 기기에서 같이</small></button>
@@ -234,7 +235,7 @@ async function stageModal(n, skip) {
   const p = P(), info = stageInfo(n), st = p.stages[n]?.stars || 0, L = limitsFor(n);
   const pers = { calm: '느긋함', diag: '대각선 좋아함', defense: '수비형', attack: '공격형', tricky: '변칙형', wall: '철벽 수비형', reader: '수읽기형', perfect: '완벽형', balanced: '균형형' }[info.foe.personality];
   const helper = (p.stageLoss?.[n] || 0) >= 3;
-  const v = await modal(`<div class="stage-head"><span class="foe-big">${foeFace(info.foe)}</span><div><h2>${n}단계 ${info.typeIcon} ${info.typeName}</h2><p>상대: <b>${esc(info.foe.name)}</b> (${pers})</p></div></div>
+  const v = await modal(`<div class="stage-head ${info.boss ? 'is-boss' : ''}"><span class="foe-big">${foeFace(info.foe)}</span><div><h2>${n}단계 ${info.typeIcon} ${info.typeName}</h2><p>상대: <b>${esc(info.foe.name)}</b> (${pers})</p></div></div>
     <ul class="stage-rules">
       <li>⭐ 이기기</li><li>⭐⭐ 무르기·힌트 없이 이기기</li><li>⭐⭐⭐ 미션: ${esc(info.missionText)}</li>
       ${info.type === 'white' ? '<li>⚪ 이번엔 내가 백(나중에 둠)!</li>' : ''}${info.speed ? `<li>⏱️ 한 수 ${info.speed}초 안에!</li>` : ''}
@@ -243,7 +244,7 @@ async function stageModal(n, skip) {
     </ul>
     <p class="cur-stars">지금 별: ${'★'.repeat(st)}${'☆'.repeat(3 - st)}</p>
     ${skip ? '<p class="hint-text">보스를 이기면 이 월드의 모든 단계가 열려요!</p>' : ''}
-    <div class="row">${helper ? '<button class="btn" data-v="helper">🐢 도우미 켜고 하기</button>' : ''}<button class="btn" data-v="no">닫기</button><button class="btn primary big" data-v="go">시작! ▶</button></div>`).done;
+    <div class="row">${helper ? `<button class="btn" data-v="helper">${guideFace('base')} 도우미 켜고 하기</button>` : ''}<button class="btn" data-v="no">닫기</button><button class="btn primary big" data-v="go">시작! ▶</button></div>`).done;
   if (v === 'go' || v === 'helper') startAI(n, { skip, helper: v === 'helper' });
 }
 
@@ -359,7 +360,7 @@ function refreshWarn() {
   if (gctx.warn && g.isHuman(g.turn) && gctx.mode === 'ai') {
     const d = g.dangers(g.turn);
     view.setHL({ ...view.hl, danger: d.danger, warn: d.danger.length ? [] : d.warn });
-    if (d.danger.length) { sound.play('warn', { vol: 0.6 }); toast('⚠️ 위험해! 빨간 곳을 막아야 해', 1800, 'warn'); }
+    if (d.danger.length) { sound.play('warn', { vol: 0.6 }); toast(`<span class="toast-face">${guideFace('wow')}</span> 위험해! 빨간 곳을 막아야 해`, 1800, 'warn'); }
   }
 }
 function refreshHud() {
@@ -736,7 +737,7 @@ async function maybeRest() {
   if (total < Math.max(restNext, min * 60000)) return;
   await wait(3500);
   const p = P();
-  const m = modal(`<div class="rest"><div class="rest-av">${avatarOf(p)}</div><h2>${Math.round(total / 60000)}분 동안 열심히 했어요!</h2>
+  const m = modal(`<div class="rest"><div class="rest-av">${avatarOf(p)}<span class="rest-guide">${guideFace('clap')}</span></div><h2>${Math.round(total / 60000)}분 동안 열심히 했어요!</h2>
     <p>눈도 쉬고 몸도 쭉 펴 볼까요? 🙆</p><ol class="stretch"><li>👀 먼 곳 바라보기</li><li>🙆 팔 쭉 펴기</li><li>💧 물 한 모금</li></ol>
     <div class="row"><button class="btn" data-v="more">한 판만 더</button><button class="btn primary big" data-v="rest">🧸 쉬러 가기</button></div></div>`, { dismiss: false });
   const v = await m.done;
@@ -1017,7 +1018,8 @@ SCREENS.settings = () => {
     <p><b>효과음</b> Kenney — Casino Audio, Interface Sounds, Music Jingles (CC0, kenney.nl)</p>
     <p><b>글꼴</b> 배달의민족 주아체 (SIL Open Font License)</p>
     <p><b>온라인 연결</b> MQTT.js (MIT), 무료 공개 MQTT 중계 서버</p>
-    <p><b>그림</b> 시스템 이모지</p></div><div class="row"><button class="btn primary" data-v="ok">닫기</button></div>`);
+    <p><b>캐릭터 그림</b> ChatGPT 이미지 생성으로 우리 가족이 직접 만들었어요 (프로필 캐릭터 21종, 모험 상대 30종, 보스 10종, 거북이 선생님 느리)</p>
+    <p><b>그 밖의 그림</b> 시스템 이모지</p></div><div class="row"><button class="btn primary" data-v="ok">닫기</button></div>`);
 };
 
 // 테스트·문제 해결용
