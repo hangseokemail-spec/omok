@@ -1,7 +1,14 @@
 // 버전 정보 — 업데이트할 때마다 여기와 sw.js의 VERSION을 함께 올린다.
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.1';
 export const BUILD_DATE = '2026-11-23';
 export const CHANGELOG = [
+  {
+    v: '1.0.1', date: '2026-11-23', items: [
+      '온라인 연결: 중계 서버에 10초 안에 연결되지 않으면 다음 서버로 자동 전환',
+      '대전 점수가 1000점 아래로 안 내려갈 때 결과 화면에 실제 바뀐 점수만 표시',
+      '캐릭터 그림을 넣을 준비(그림이 없으면 이모지로 표시)',
+    ],
+  },
   {
     v: '1.0.0', date: '2026-11-23', items: [
       '첫 공개 버전',

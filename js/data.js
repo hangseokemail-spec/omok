@@ -1,4 +1,5 @@
 // 게임 콘텐츠: 월드, 캐릭터, 무대, 꾸미기, 레벨 보상, 등급, 업적
+import { ART } from './art.js';
 export const WORLDS = [
   { n: 1, name: '새싹 숲', emoji: '🌱', scene: 'spring', size: 11, skill: '다섯 개 잇기', mission: 'diag',
     foes: [['🐛', '꼬물이', 'calm'], ['🐞', '무당이', 'calm'], ['🐥', '삐약이', 'balanced']], boss: ['🐿️', '도토리', 'calm'] },
@@ -49,13 +50,15 @@ export function stageInfo(n) {
   let type = seq[k - 1];
   if (!type) type = w.n <= 2 ? 'mission' : (w.n <= 6 ? 'speed' : 'white');
   if (k === 6) type = 'mission';
-  const foe = type === 'boss' ? w.boss : w.foes[(k + w.n) % 3];
+  const fi = (k + w.n) % 3;
+  const foe = type === 'boss' ? w.boss : w.foes[fi];
+  const foeImg = type === 'boss' ? ART.boss[w.n] : ART.foe[`${w.n}-${fi}`];
   let mission = { key: w.mission, n: 0 };
   if (type === 'mission' && k === 3) mission = { key: 'fast', n: 24 - w.n };
   const mtext = mission.key === 'fast' ? MISSIONS.fast.text(mission.n) : MISSIONS[mission.key].text;
   return {
     n, world: w, k, type, typeName: STAGE_TYPES[type].name, typeIcon: STAGE_TYPES[type].icon,
-    foe: { emoji: foe[0], name: foe[1], personality: foe[2] },
+    foe: { emoji: foe[0], name: foe[1], personality: foe[2], img: foeImg || null },
     size: w.size, mission, missionText: mtext,
     playerColor: type === 'white' ? 2 : 1,
     speed: type === 'speed' ? 15 : 0,

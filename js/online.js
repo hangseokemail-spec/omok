@@ -40,11 +40,13 @@ class Online {
     c.on('message', (t, buf) => this.onMessage(t, buf));
     c.on('close', () => { if (this.client === c && this.state === 'on') this.setState('reconnecting'); });
     c.on('error', () => {});
-    c.on('offline', () => {
-      if (this.client !== c) return;
-      this.fails = (this.fails || 0) + 1;
-      if (!okOnce && this.fails >= 2 && !q) { this.bi++; const m = this.me; this.client = null; c.end(true); this.connect(this.family, m); }
-    });
+    // 10초 안에 연결이 안 되면 다음 중계 서버로
+    clearTimeout(this.connTimer);
+    this.connTimer = setTimeout(() => {
+      if (okOnce || q || this.client !== c) return;
+      this.bi++; const m = this.me; this.client = null; c.end(true); this.connect(this.family, m);
+    }, 10000);
+    c.on('connect', () => clearTimeout(this.connTimer));
     clearInterval(this.hb);
     this.hb = setInterval(() => { if (this.state === 'on') { this.setStatus(this.status); } this.emit('members'); }, 45000);
   }
