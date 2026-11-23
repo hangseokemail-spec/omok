@@ -1,4 +1,5 @@
 // 오목 규칙과 모양(패턴) 판정 — 화면, AI 워커, 테스트가 함께 쓴다.
+import { loadTable } from './table.js';
 export const EMPTY = 0, BLACK = 1, WHITE = 2, ROCK = 3;
 export const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
 
@@ -73,7 +74,10 @@ function nearAdd(b, x, y, d) {
 export const isEmpty = (b, x, y) => inside(b, x, y) && b.cells[y * b.size + x] === EMPTY;
 export function emptyCount(b) { let k = 0; for (let i = 0; i < b.cells.length; i++) if (b.cells[i] === EMPTY) k++; return k; }
 
-// (x,y)에 놓인 돌로 5개 이상(자유룰)이 되었는지
+// 규칙: 한국 일반룰 — 정확히 5개를 이으면 승리, 6개 이상(장목)은 무효, 3-3(쌍삼)은 흑백 모두 금지, 4-4·4-3은 허용
+export const RULE = { name: '일반룰', exactFive: true, ban33: true };
+
+// (x,y)에 놓인 돌로 정확히 5개가 되었는지 (6개 이상은 승리 아님)
 export function winLineAt(b, x, y) {
   const c = at(b, x, y);
   if (c !== BLACK && c !== WHITE) return null;
@@ -81,77 +85,34 @@ export function winLineAt(b, x, y) {
     const line = [[x, y]];
     for (let k = 1; at(b, x + dx * k, y + dy * k) === c; k++) line.push([x + dx * k, y + dy * k]);
     for (let k = 1; at(b, x - dx * k, y - dy * k) === c; k++) line.unshift([x - dx * k, y - dy * k]);
-    if (line.length >= 5) return { color: c, line, dir: [dx, dy] };
+    if (line.length === 5) return { color: c, line, dir: [dx, dy] };
   }
   return null;
 }
 
-// ---- 모양 판정 표: 9칸(가운데가 내 돌), 바깥 8칸 상태(0 빈칸, 1 내 돌, 2 막힘) → 모양 코드
-const POW3 = [1, 3, 9, 27, 81, 243, 729, 2187];
-const TABLE = new Int8Array(6561);
-(function buildTable() {
-  const memo = new Map();
-  const runLen = (L, i) => { let a = i, z = i; while (a > 0 && L[a - 1] === 1) a--; while (z < 8 && L[z + 1] === 1) z++; return [a, z]; };
-  const fiveAt = L => { const [a, z] = runLen(L, 4); return z - a + 1 >= 5; };
-  const fiveCells = L => {
-    let k = 0;
-    for (let e = 0; e < 9; e++) if (L[e] === 0) { L[e] = 1; if (fiveAt(L)) k++; L[e] = 0; }
-    return k;
-  };
-  const key = L => L.join('');
-  function classify(L) {
-    const kk = key(L);
-    if (memo.has(kk)) return memo.get(kk);
-    let r;
-    if (fiveAt(L)) r = S.FIVE;
-    else {
-      const f = fiveCells(L);
-      if (f >= 2) r = S.OPEN4;
-      else if (f === 1) r = S.FOUR;
-      else {
-        let best = S.NONE;
-        let stones = 0; for (let i = 0; i < 9; i++) if (L[i] === 1) stones++;
-        for (let e = 0; e < 9 && best < S.THREE_O; e++) if (L[e] === 0) {
-          L[e] = 1;
-          const f2 = fiveCells(L) ;
-          if (!fiveAt(L)) {
-            if (f2 >= 2) best = Math.max(best, S.THREE_O);
-            else if (f2 === 1) best = Math.max(best, S.THREE_C);
-          }
-          L[e] = 0;
-        }
-        if (best === S.NONE) {
-          for (let e = 0; e < 9 && best < S.TWO_O; e++) if (L[e] === 0) {
-            L[e] = 1;
-            const c2 = classify(L);
-            if (c2 === S.THREE_O) best = Math.max(best, S.TWO_O);
-            else if (c2 === S.THREE_C) best = Math.max(best, S.TWO_C);
-            L[e] = 0;
-          }
-        }
-        if (best === S.NONE) {
-          // 5칸 창 하나라도 완성 가능하면 ONE
-          for (let s = 0; s <= 4 && best === S.NONE; s++) {
-            let ok = true; for (let i = s; i < s + 5; i++) if (L[i] === 2) { ok = false; break; }
-            if (ok) best = S.ONE;
-          }
-        }
-        r = best;
-      }
-    }
-    memo.set(kk, r);
-    return r;
-  }
-  const L = new Array(9);
-  for (let id = 0; id < 6561; id++) {
-    let v = id;
-    for (let p = 0, k = 0; p < 9; p++) {
-      if (p === 4) { L[p] = 1; continue; }
-      L[p] = v % 3; v = (v / 3) | 0; k++;
-    }
-    TABLE[id] = classify(L);
-  }
-})();
+// 네 방향 모양으로 금수(3-3) 판정: 오목이 되는 수는 언제나 둘 수 있다
+export function forbiddenShapes(sh) {
+  if (sh[0] === 8 || sh[1] === 8 || sh[2] === 8 || sh[3] === 8) return false;
+  let o3 = 0; for (let d = 0; d < 4; d++) if (sh[d] === 5) o3++;
+  return o3 >= 2;
+}
+const _fsh = [0, 0, 0, 0];
+export function isForbidden(b, x, y, color) {
+  if (!RULE.ban33) return false;
+  if (!inside(b, x, y) || b.cells[y * b.size + x] !== EMPTY) return false;
+  return forbiddenShapes(shapesAt(b, x, y, color, _fsh));
+}
+// color가 지금 둘 수 없는 칸(금수) 목록 — 화면에 ✕로 표시
+export function forbiddenCells(b, color) {
+  const out = [], sh = [0, 0, 0, 0];
+  if (!RULE.ban33) return out;
+  for (const [x, y] of candidates(b, 2)) if (forbiddenShapes(shapesAt(b, x, y, color, sh))) out.push([x, y]);
+  return out;
+}
+
+// ---- 모양 판정 표: 11칸(가운데 ±5) → 모양 코드. tools/build-table.mjs로 미리 계산(일반룰: 정확히 5목)
+const POW3 = [1, 3, 9, 27, 81, 243, 729, 2187, 6561, 19683];
+const TABLE = loadTable();
 
 // (x,y)에 color를 둔다고 했을 때 네 방향 모양
 export function shapesAt(b, x, y, color, out) {
@@ -159,7 +120,7 @@ export function shapesAt(b, x, y, color, out) {
   for (let d = 0; d < 4; d++) {
     const dx = DIRS[d][0], dy = DIRS[d][1];
     let id = 0, p = 0;
-    for (let k = -4; k <= 4; k++) {
+    for (let k = -5; k <= 5; k++) {
       if (k === 0) continue;
       const xx = x + dx * k, yy = y + dy * k;
       let s;

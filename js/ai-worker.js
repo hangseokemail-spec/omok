@@ -10,7 +10,7 @@ self.onmessage = (e) => {
     const b = boardFromState(state);
     let result;
     if (type === 'move') {
-      const P = e.data.anchor ? paramsAt(e.data.anchor, e.data.personality) : paramsForStage(e.data.stage, e.data.personality);
+      const P = e.data.anchor ? paramsAt(e.data.anchor, e.data.personality) : paramsForStage(e.data.stage, e.data.personality, Math.random());
       result = chooseMove(b, me, P, e.data.seed || (Date.now() & 0xffffff));
     } else if (type === 'hint') {
       result = hint(b, me);

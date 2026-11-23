@@ -1,6 +1,6 @@
 // node tests/engine.test.mjs
 import assert from 'node:assert/strict';
-import { createBoard, play, undo, winLineAt, shapesAt, S, fiveCells, openFourCells, moveSummary, BLACK, WHITE, boardFromState, boardState } from '../js/engine/core.js';
+import { createBoard, play, undo, winLineAt, shapesAt, S, fiveCells, openFourCells, moveSummary, BLACK, WHITE, boardFromState, boardState, isForbidden, rng32 } from '../js/engine/core.js';
 import { chooseMove, findVCF, hint, review } from '../js/engine/ai.js';
 import { paramsForStage, anchorPos } from '../js/engine/levels.js';
 
@@ -8,13 +8,40 @@ let pass = 0;
 const t = (name, fn) => { fn(); pass++; console.log('ok -', name); };
 const put = (b, list, c) => list.forEach(([x, y]) => play(b, x, y, c));
 
-t('가로 5목 승리, 6목도 승리(자유룰)', () => {
+t('가로 5목 승리, 6목은 무효(일반룰)', () => {
   const b = createBoard(15);
   put(b, [[3, 7], [4, 7], [5, 7], [6, 7], [7, 7]], BLACK);
   assert.equal(winLineAt(b, 7, 7).color, BLACK);
   assert.equal(winLineAt(b, 7, 7).line.length, 5);
   play(b, 8, 7, BLACK);
-  assert.equal(winLineAt(b, 8, 7).line.length, 6);
+  assert.equal(winLineAt(b, 8, 7), null);
+});
+
+t('6목이 되는 자리는 5목 자리가 아님', () => {
+  const b = createBoard(15);
+  put(b, [[2, 7], [3, 7], [4, 7], [5, 7], [7, 7]], BLACK);
+  assert.deepEqual(fiveCells(b, BLACK).map(p => p.join(',')), ['1,7']);
+});
+
+t('쌍삼(3-3)은 흑백 모두 금지, 4-3·4-4·막힌 3은 허용', () => {
+  let b = createBoard(15); put(b, [[6, 7], [7, 7], [8, 5], [8, 6]], BLACK);
+  assert.ok(isForbidden(b, 8, 7, BLACK));
+  b = createBoard(15); put(b, [[6, 7], [7, 7], [8, 5], [8, 6]], WHITE);
+  assert.ok(isForbidden(b, 8, 7, WHITE));
+  b = createBoard(15); put(b, [[5, 7], [6, 7], [8, 4], [8, 5]], BLACK);
+  assert.ok(isForbidden(b, 8, 7, BLACK), '띈 3이 섞인 3-3');
+  b = createBoard(15); put(b, [[5, 7], [6, 7], [7, 7], [8, 5], [8, 6]], BLACK);
+  assert.ok(!isForbidden(b, 8, 7, BLACK), '4-3');
+  b = createBoard(15); put(b, [[6, 7], [7, 7], [8, 5], [8, 6]], BLACK); play(b, 5, 7, WHITE);
+  assert.ok(!isForbidden(b, 8, 7, BLACK), '한쪽 막힌 3');
+  b = createBoard(15); put(b, [[5, 7], [6, 7], [7, 7], [8, 4], [8, 5], [8, 6]], BLACK); put(b, [[4, 7], [8, 3]], WHITE);
+  assert.ok(!isForbidden(b, 8, 7, BLACK), '4-4');
+});
+
+t('AI는 쌍삼 자리에 두지 않는다', () => {
+  // 흑이 둘 수 있는 가장 좋은 자리가 3-3뿐인 모양
+  const b = createBoard(15); put(b, [[6, 7], [7, 7], [8, 5], [8, 6]], BLACK); put(b, [[0, 0], [14, 14], [0, 14], [14, 0]], WHITE);
+  for (let s = 1; s <= 20; s++) { const m = chooseMove(b, BLACK, paramsForStage(90), s); assert.ok(!(m.x === 8 && m.y === 7), '금수에 둠'); }
 });
 
 t('대각선 5목', () => {
@@ -143,9 +170,9 @@ t('단계 위치: 1단계=1, 100단계=30, 단조 증가', () => {
 function game(stageA, stageB, seed, size = 15) {
   const b = createBoard(size);
   let turn = BLACK, n = 0;
-  const pa = paramsForStage(stageA), pb = paramsForStage(stageB);
+  const ra = rng32(seed * 31 + 5);
   while (n < size * size) {
-    const P = turn === BLACK ? pa : pb;
+    const P = paramsForStage(turn === BLACK ? stageA : stageB, 'balanced', ra());
     const m = chooseMove(b, turn, { ...P, nodes: Math.min(P.nodes, 3000), time: 300 }, seed * 131 + n * 7 + 1);
     if (!m) return 0;
     play(b, m.x, m.y, turn);
@@ -162,10 +189,10 @@ function match(hiS, loS, games) {
   }
   return w / (games * 2);
 }
-const ladder = [[10, 1], [30, 10], [50, 30], [70, 50]];
+const ladder = [[25, 1], [50, 20], [75, 45], [100, 70]];
 for (const [h, l] of ladder) {
   const t0 = Date.now();
-  const r = match(h, l, 6);
+  const r = match(h, l, 10);
   console.log(`  ${h}단계 vs ${l}단계 → 높은 단계 승률 ${(r * 100).toFixed(0)}% (${Date.now() - t0}ms)`);
   assert.ok(r >= 0.6, `ladder ${h} vs ${l}`);
 }

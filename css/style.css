@@ -408,3 +408,29 @@ small { opacity: .8; }
 .profile-card.remote { border: 2px dashed #b7a8ff; background: rgba(255,255,255,.7); }
 .modal .col { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .modal .col small { font-size: 12px; color: #888; }
+
+/* 오목 교실 */
+.lesson-btn { margin-right: 6px; }
+.lesson { text-align: left; }
+.lesson-top { display: flex; align-items: center; gap: 10px; }
+.lesson-top h2 { margin: 2px 0 0; }
+.lesson-top small { color: #7c5cff; font-weight: 700; }
+.lesson-guide { font-size: 54px; line-height: 1; }
+.lesson-board { --c: min(34px, calc((100vw - 90px) / var(--w))); display: grid; grid-template-columns: repeat(var(--w), var(--c)); grid-auto-rows: var(--c); margin: 12px auto; width: max-content;
+  background: #e8c27a; border-radius: 10px; padding: 6px; box-shadow: inset 0 0 0 2px #c99a4a; }
+.lesson-board span { position: relative; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(#7a5520, #7a5520) center / 100% 1.5px no-repeat, linear-gradient(#7a5520, #7a5520) center / 1.5px 100% no-repeat; }
+.lb-s { position: absolute; width: 82%; height: 82%; border-radius: 50%; }
+.lb-s.b { background: radial-gradient(circle at 35% 30%, #666, #111); box-shadow: 0 2px 3px rgba(0,0,0,.35); }
+.lb-s.w { background: radial-gradient(circle at 35% 30%, #fff, #cfcfcf); box-shadow: 0 2px 3px rgba(0,0,0,.3); }
+.lb-s.ghost { opacity: .35; }
+.lb-m { position: absolute; width: 86%; height: 86%; border-radius: 50%; border: 3px solid; animation: pulse 1.2s infinite; }
+.lb-m.g { border-color: #22b35e; } .lb-m.r { border-color: #ff3355; background: rgba(255,51,85,.25); } .lb-m.o { border-color: #ff9900; }
+.lb-x { position: absolute; color: #7a3cc8; font-weight: 900; font-size: calc(var(--c) * .7); line-height: 1; }
+.lesson-text { font-size: 17px; line-height: 1.6; background: rgba(255,255,255,.7); border-radius: 14px; padding: 10px 12px; }
+button.member { width: 100%; border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.member .m-info { flex: 1; min-width: 0; }
+.member .ch-btn { flex: none; pointer-events: none; }
+.member.off .ch-btn { background: #f3efff; }
+.lobby-tip { margin: 4px 0 8px; }
+.empty small { color: #777; line-height: 1.5; }

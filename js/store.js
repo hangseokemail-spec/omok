@@ -2,7 +2,7 @@
 import { AVATARS_FREE, START_SCENES, LEVEL_REWARDS, xpNeed, ACHIEVEMENTS, STONES, BOARDS, EFFECTS, POSES, AVATARS_MORE, SCENES,
   BASE_RATING, stepOfRating, stepFloor, tierOf, MAX_STEP } from './data.js';
 
-const KEY = 'omok-byeolbit-v1';
+const KEY = 'omok-byeolbit-v1', TAB_KEY = 'omok-tab-active';
 const rid = (n = 12) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
 export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export const seasonNow = () => today().slice(0, 7);
@@ -16,6 +16,8 @@ function load() {
   if (!s) s = { deviceId: rid(), profiles: {}, active: null, settings: { ...DEFAULT_SETTINGS }, familyCode: null, seenVersion: null };
   s.settings = { ...DEFAULT_SETTINGS, ...s.settings };
   for (const p of Object.values(s.profiles)) migrate(p);
+  // 창(탭)마다 고른 프로필을 따로 기억 → 한 기기에서 창 두 개로 두 사람이 할 수 있게
+  try { const ta = sessionStorage.getItem(TAB_KEY); if (ta && s.profiles[ta]) s.active = ta; } catch (e) {}
   return s;
 }
 const saveHooks = [];
@@ -47,12 +49,12 @@ export function newProfile(name, avatar) {
     pid: rid(), name: name.trim().slice(0, 8), avatar, created: Date.now(), xp: 0, level: 1,
     unlocked: { avatar: [...AVATARS_FREE], stone: ['classic'], board: ['wood'], effect: ['confetti'], pose: ['jump'], scene: [...START_SCENES], title: [] },
   });
-  S.profiles[p.pid] = p; S.active = p.pid; save();
+  S.profiles[p.pid] = p; S.active = p.pid; try { sessionStorage.setItem(TAB_KEY, p.pid); } catch (e) {} save();
   return p;
 }
 export const P = () => S.profiles[S.active] || null;
 export const profiles = () => Object.values(S.profiles).sort((a, b) => a.created - b.created);
-export function setActive(pid) { S.active = pid; save(); }
+export function setActive(pid) { S.active = pid; try { sessionStorage.setItem(TAB_KEY, pid); } catch (e) {} save(); }
 export function deleteProfile(pid) { delete S.profiles[pid]; if (S.active === pid) S.active = profiles()[0]?.pid || null; save(); }
 
 export function touchDay(p) { const d = today(); if (!p.days.includes(d)) { p.days.push(d); if (p.days.length > 400) p.days.shift(); } }

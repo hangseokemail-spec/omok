@@ -1,9 +1,9 @@
 // 게임 콘텐츠: 월드, 캐릭터, 무대, 꾸미기, 레벨 보상, 등급, 업적
 import { ART } from './art.js';
 export const WORLDS = [
-  { n: 1, name: '새싹 숲', emoji: '🌱', scene: 'spring', size: 11, skill: '다섯 개 잇기', mission: 'diag',
+  { n: 1, name: '새싹 숲', emoji: '🌱', scene: 'spring', size: 11, skill: '다섯 개 잇기 · 4 막기', mission: 'diag',
     foes: [['🐛', '꼬물이', 'calm'], ['🐞', '무당이', 'calm'], ['🐥', '삐약이', 'balanced']], boss: ['🐿️', '도토리', 'calm'] },
-  { n: 2, name: '반짝 바다', emoji: '🌊', scene: 'beach', size: 15, skill: '상대의 4 막기', mission: 'block4',
+  { n: 2, name: '반짝 바다', emoji: '🌊', scene: 'beach', size: 15, skill: '열린 3 막기', mission: 'block4',
     foes: [['🦀', '집게', 'balanced'], ['🐠', '줄무늬', 'diag'], ['🐬', '돌돌이', 'attack']], boss: ['🐙', '먹물이', 'diag'] },
   { n: 3, name: '사탕 마을', emoji: '🍭', scene: 'candy', size: 15, skill: '열린 4 만들기', mission: 'open4',
     foes: [['🍬', '캔디', 'balanced'], ['🧁', '컵케', 'defense'], ['🍩', '도넛', 'attack']], boss: ['🧸', '말랑이', 'defense'] },
@@ -17,7 +17,7 @@ export const WORLDS = [
     foes: [['🐡', '복어', 'defense'], ['🦑', '오징어', 'balanced'], ['🦭', '물범', 'tricky']], boss: ['🐋', '뿌우', 'balanced'] },
   { n: 8, name: '얼음 성', emoji: '❄️', scene: 'icecastle', size: 15, skill: '연속 4 공격 막기', mission: 'block4x2',
     foes: [['🐧', '펭이', 'defense'], ['🐻‍❄️', '북극곰', 'wall'], ['🦊', '눈여우', 'tricky']], boss: ['🦁', '서리', 'wall'] },
-  { n: 9, name: '시간의 탑', emoji: '⏳', scene: 'library', size: 15, skill: '긴 수읽기', mission: 'double',
+  { n: 9, name: '시간의 탑', emoji: '⏳', scene: 'library', size: 15, skill: '연속 4로 이기기', mission: 'double',
     foes: [['🐌', '달팽이', 'reader'], ['🤖', '로봇', 'balanced'], ['🐇', '시계토끼', 'tricky']], boss: ['🦉', '부엉', 'reader'] },
   { n: 10, name: '별빛 우주', emoji: '🌌', scene: 'galaxy', size: 15, skill: '종합 수읽기', mission: 'double',
     foes: [['🌟', '반짝이', 'balanced'], ['👽', '뿅뿅', 'tricky'], ['🌙', '달님', 'defense']], boss: ['🐱', '오대왕', 'perfect'] },

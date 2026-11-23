@@ -1,7 +1,8 @@
 // 오목 AI: 단계별 정책(못 본 척, 실수, 무작위), 알파베타 탐색, VCF(연속 4) 탐색, 힌트, 복기
-import { EMPTY, BLACK, WHITE, S, play, undo, shapesAt, scoreShapes, candidates, evaluate, at, fiveCells, openFourCells, rng32 } from './core.js';
+import { EMPTY, BLACK, WHITE, S, play, undo, shapesAt, scoreShapes, candidates, evaluate, at, fiveCells, openFourCells, rng32, forbiddenShapes, isForbidden } from './core.js';
 
 const WIN = 1e8;
+const NO_THREAT = { s: 0, fours: 0, o3: 0, five: false, open4: false, win: false };
 
 // 후보 칸마다 공격/수비 모양 점수
 export function scoreCandidates(b, me, opts = {}) {
@@ -9,8 +10,10 @@ export function scoreCandidates(b, me, opts = {}) {
   const sa = [0, 0, 0, 0], sd = [0, 0, 0, 0];
   const atkW = opts.atkW ?? 1, defW = opts.defW ?? 0.9, diag = opts.diag ?? 1;
   for (const [x, y] of candidates(b, opts.radius ?? 2)) {
-    shapesAt(b, x, y, me, sa); shapesAt(b, x, y, opp, sd);
-    const A = scoreShapes(sa, diag), D = scoreShapes(sd);
+    shapesAt(b, x, y, me, sa);
+    if (forbiddenShapes(sa)) continue; // 쌍삼 자리는 둘 수 없음
+    shapesAt(b, x, y, opp, sd);
+    const A = scoreShapes(sa, diag), D = forbiddenShapes(sd) ? NO_THREAT : scoreShapes(sd); // 상대도 못 두는 자리는 위협이 아님
     out.push({ x, y, a: A, d: D, s: A.s * atkW + D.s * defW });
   }
   return out;
@@ -106,6 +109,7 @@ function vcf(b, me, left, ctx) {
   const moves = [];
   for (const [x, y] of candidates(b, 1)) {
     shapesAt(b, x, y, me, sh);
+    if (forbiddenShapes(sh)) continue;
     const r = scoreShapes(sh);
     if (r.fours >= 1) moves.push({ x, y, r });
   }
@@ -119,6 +123,8 @@ function vcf(b, me, left, ctx) {
     const blocks = fiveCells(b, me);
     if (blocks.length !== 1) { undo(b); if (blocks.length >= 2) return [[m.x, m.y]]; continue; }
     const [dx, dy] = blocks[0];
+    // 막는 자리가 상대에게 쌍삼 금수면 상대는 막을 수 없다
+    if (isForbidden(b, dx, dy, opp)) { undo(b); return [[m.x, m.y]]; }
     play(b, dx, dy, opp);
     // 막은 돌로 상대가 5목이 되면 실패
     const r = at(b, dx, dy) === opp && isFiveNow(b, dx, dy, opp) ? null : vcf(b, me, left - 1, ctx);
@@ -133,7 +139,7 @@ function isFiveNow(b, x, y, c) {
     let n = 1;
     for (let k = 1; at(b, x + dx * k, y + dy * k) === c; k++) n++;
     for (let k = 1; at(b, x - dx * k, y - dy * k) === c; k++) n++;
-    if (n >= 5) return true;
+    if (n === 5) return true;
   }
   return false;
 }

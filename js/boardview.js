@@ -96,6 +96,8 @@ export class BoardView {
     const pulse = 0.5 + 0.5 * Math.sin(t / 180);
     for (const [x, y] of this.hl.warn || []) this.ring(x, y, `rgba(255,170,0,${0.35 + 0.5 * pulse})`, 0.42, 3);
     for (const [x, y] of this.hl.danger || []) { this.disc(x, y, `rgba(255,40,60,${0.18 + 0.25 * pulse})`, 0.46); this.ring(x, y, `rgba(255,40,60,${0.6 + 0.4 * pulse})`, 0.44, 3); }
+    // 쌍삼(3-3) 금수 자리: ✕
+    for (const [x, y] of this.hl.ban || []) this.cross(x, y, 'rgba(120,60,200,0.75)', 0.24);
     // 돌
     const moves = this.viewMoves || b.moves;
     const num = new Map();
@@ -143,6 +145,7 @@ export class BoardView {
     return a;
   }
   disc(x, y, col, r) { const g = this.cx; g.fillStyle = col; g.beginPath(); g.arc(this.pos(x), this.pos(y), this.cell * r, 0, 6.283); g.fill(); }
+  cross(x, y, col, r) { const g = this.cx, cx = this.pos(x), cy = this.pos(y), d = this.cell * r; g.strokeStyle = col; g.lineWidth = Math.max(2, this.cell * 0.09); g.lineCap = 'round'; g.beginPath(); g.moveTo(cx - d, cy - d); g.lineTo(cx + d, cy + d); g.moveTo(cx + d, cy - d); g.lineTo(cx - d, cy + d); g.stroke(); }
   ring(x, y, col, r, w) { const g = this.cx; g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.arc(this.pos(x), this.pos(y), this.cell * r, 0, 6.283); g.stroke(); }
   ghostStone(x, y, color, alpha) { const g = this.cx; g.save(); g.globalAlpha = alpha; this.stoneAt(x, y, color, 1, true); g.restore(); }
   stoneAt(x, y, color, sc = 1, flat = false) {

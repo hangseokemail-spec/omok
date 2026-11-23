@@ -8,10 +8,14 @@ import { cloudReady, famRef } from './cloud.js';
 import { isPhoto } from './photo.js';
 
 const rid = (n = 10) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
-const STALE = 150000;
+const STALE = 180000;
+const LETTER_DAYS = 3;
 
 class Online {
-  constructor() { this.members = new Map(); this.h = {}; this.state = 'off'; this.game = null; this.status = 'idle'; this.lastSeen = {}; this.offs = []; this.gen = 0; this.gameOff = null; }
+  constructor() { this.members = new Map(); this.h = {}; this.state = 'off'; this.game = null; this.status = 'idle'; this.lastSeen = {}; this.offs = []; this.gen = 0; this.gameOff = null; this.offset = 0; }
+  // 서버 시각(기기마다 시계가 달라도 같은 기준으로 비교)
+  now() { return Date.now() + this.offset; }
+  stamp() { return this.L ? this.L.serverTimestamp() : Date.now(); }
   on(ev, fn) { (this.h[ev] = this.h[ev] || []).push(fn); return () => { this.h[ev] = this.h[ev].filter(f => f !== fn); }; }
   emit(ev, ...a) { for (const f of this.h[ev] || []) try { f(...a); } catch (e) { console.error(e); } }
   setState(s, info) { this.state = s; this.emit('state', s, info); }
@@ -39,7 +43,14 @@ class Online {
     add(L.onChildAdded(R('card'), s => card(s))); add(L.onChildChanged(R('card'), s => card(s))); add(L.onChildRemoved(R('card'), s => card(s, true)));
     add(L.onChildAdded(R('on'), s => on(s))); add(L.onChildChanged(R('on'), s => on(s))); add(L.onChildRemoved(R('on'), s => on(s, true)));
     // 받은 편지함: 읽자마자 지운다
-    add(L.onChildAdded(R('in/' + me.pid), s => { const m = s.val(); L.remove(s.ref).catch(() => {}); if (m && Date.now() - (m.ts || 0) < 120000) this.onInbox(m); }));
+    add(L.onValue(L.ref(c.db, '.info/serverTimeOffset'), s => { this.offset = +s.val() || 0; }));
+    add(L.onChildAdded(R('in/' + me.pid), s => {
+      const m = s.val(); L.remove(s.ref).catch(() => {});
+      if (!m) return;
+      const age = this.now() - (m.ts || 0);
+      if (m.t === 'letter') { if (age < LETTER_DAYS * 86400000) this.onInbox(m); }
+      else if (age < 120000) this.onInbox(m);
+    }));
     // 연결될 때마다: 끊기면 접속 표시를 지우도록 서버에 맡겨 두고, 내 카드·상태를 올린다
     add(L.onValue(L.ref(c.db, '.info/connected'), s => {
       if (s.val()) {
@@ -61,21 +72,27 @@ class Online {
     this.members.clear(); if (this.state !== 'off') this.setState('off');
   }
   ready() { return this.offs.length && this.R; }
-  push(path, obj) { if (this.ready()) this.L.push(this.R(path), obj).catch(e => console.warn('보내기 실패', e)); }
+  // 창을 닫거나 다른 곳으로 갈 때 바로 '접속 안 함'으로 (서버의 자동 정리를 기다리지 않게)
+  goodbye() { if (this.ready() && this.me) { try { this.L.remove(this.R('on/' + this.me.pid)); } catch (e) {} } }
+  push(path, obj) {
+    if (!this.ready()) return;
+    for (const k of Object.keys(obj)) if (obj[k] === undefined) delete obj[k];
+    try { this.L.push(this.R(path), obj).catch(e => console.warn('보내기 실패', e)); } catch (e) { console.warn('보내기 실패', e); }
+  }
 
   snapshot() { const p = this.me; return { pid: p.pid, name: p.name, avatar: p.avatar, level: p.level, r: p.rating.r, step: p.rating.step, title: p.equip.title || '', v: 2 }; }
   publishProfile(p) {
     if (p) this.me = p;
     if (!this.me || !this.ready()) return;
-    const card = { ...this.snapshot(), ts: Date.now() };
+    const card = { ...this.snapshot(), ts: this.stamp() };
     if (this.me.photo && this.me.showPhoto !== false && isPhoto(this.me.photo)) card.photo = this.me.photo;
     this.L.set(this.R('card/' + this.me.pid), card).catch(() => {});
   }
-  setStatus(s) { this.status = s; if (this.me && this.ready()) this.L.set(this.R('on/' + this.me.pid), { s, ts: Date.now() }).catch(() => {}); }
+  setStatus(s) { this.status = s; if (this.me && this.ready()) this.L.set(this.R('on/' + this.me.pid), { s, ts: this.stamp() }).catch(() => {}); }
   photoOf(pid) { const ph = this.members.get(pid)?.profile?.photo; return isPhoto(ph) ? ph : null; }
 
   list() {
-    const now = Date.now();
+    const now = this.now();
     return [...this.members.entries()].filter(([pid, v]) => v.profile && pid !== this.me?.pid)
       .map(([pid, v]) => ({ ...v.profile, pid, photo: isPhoto(v.profile.photo) ? v.profile.photo : null, online: !!v.online && now - (v.ts || 0) < STALE, s: v.s }))
       .sort((a, b) => (b.online - a.online) || Math.abs(a.r - (this.me?.rating.r || 1000)) - Math.abs(b.r - (this.me?.rating.r || 1000)));
@@ -83,23 +100,26 @@ class Online {
 
   // ---- 신청
   invite(toPid, mode, speed) {
-    const inv = { t: 'inv', id: rid(), from: this.snapshot(), mode, speed, ts: Date.now(), to: toPid };
+    const inv = { t: 'inv', id: rid(), from: this.snapshot(), mode, speed: speed || 30, ts: this.stamp(), to: toPid };
     this.outgoing = inv;
     this.push('in/' + toPid, inv);
     return inv;
   }
-  cancelInvite() { if (this.outgoing) { this.push('in/' + this.outgoing.to, { t: 'cancel', id: this.outgoing.id, to: this.outgoing.to, ts: Date.now() }); this.outgoing = null; } }
+  cancelInvite() { if (this.outgoing) { this.push('in/' + this.outgoing.to, { t: 'cancel', id: this.outgoing.id, to: this.outgoing.to, ts: this.stamp() }); this.outgoing = null; } }
+  // 지금 접속하지 않은 사람에게 '도전장' 남기기 — 다음에 들어오면 보인다
+  sendLetter(toPid) { this.push('in/' + toPid, { t: 'letter', id: rid(), from: this.snapshot(), to: toPid, ts: this.stamp() }); }
   respond(inv, accept) {
-    this.push('in/' + inv.from.pid, { t: accept ? 'acc' : 'dec', id: inv.id, from: this.snapshot(), to: inv.from.pid, ts: Date.now() });
+    this.push('in/' + inv.from.pid, { t: accept ? 'acc' : 'dec', id: inv.id, from: this.snapshot(), to: inv.from.pid, ts: this.stamp() });
     if (accept) this.pendingAccept = inv;
   }
   onInbox(m) {
     if (m.from?.pid) m.from.photo = this.photoOf(m.from.pid);
     if (m.t === 'inv') {
-      if (this.status !== 'idle' || this.game) { this.push('in/' + m.from.pid, { t: 'dec', id: m.id, from: this.snapshot(), to: m.from.pid, busy: true, ts: Date.now() }); return; }
-      if (Date.now() - m.ts > 30000) return;
+      if (this.status !== 'idle' || this.game) { this.push('in/' + m.from.pid, { t: 'dec', id: m.id, from: this.snapshot(), to: m.from.pid, busy: true, ts: this.stamp() }); return; }
+      if (this.now() - m.ts > 45000) return;
       this.emit('invite', m);
-    } else if (m.t === 'cancel') this.emit('cancel', m);
+    } else if (m.t === 'letter') this.emit('letter', m);
+    else if (m.t === 'cancel') this.emit('cancel', m);
     else if (m.t === 'dec') { if (this.outgoing?.id === m.id) { this.outgoing = null; this.emit('declined', m); } }
     else if (m.t === 'acc') {
       if (this.outgoing?.id !== m.id) return;
@@ -121,7 +141,7 @@ class Online {
     else blackPid = Math.random() < 0.5 ? me.pid : o.pid;
     const scenes = this.me.favScenes?.length ? this.me.favScenes : this.me.unlocked.scene;
     const start = { t: rematchOf ? 'restart' : 'start', id: inv.id, gid: rid(), prev: rematchOf?.gid || null, black: blackPid, white: blackPid === me.pid ? o.pid : me.pid,
-      mode: inv.mode, speed: inv.speed, scene: scenes[(Math.random() * scenes.length) | 0], players: { [me.pid]: me, [o.pid]: o }, to: o.pid, rematch: !!rematchOf, ts: Date.now() };
+      mode: inv.mode, speed: inv.speed || 30, scene: scenes[(Math.random() * scenes.length) | 0], players: { [me.pid]: me, [o.pid]: o }, to: o.pid, rematch: !!rematchOf, ts: this.stamp() };
     this.push('in/' + o.pid, start);
     // 이전 판 기록 정리(새 판을 여는 쪽이 지운다)
     if (rematchOf && this.ready()) this.L.remove(this.R('g/' + rematchOf.gid)).catch(() => {});
@@ -148,7 +168,7 @@ class Online {
       this.emit('game', m);
     });
   }
-  send(m) { if (this.game) this.push('g/' + this.game.gid, { ...m, by: this.me.pid, ts: Date.now() }); }
+  send(m) { if (this.game) this.push('g/' + this.game.gid, { ...m, by: this.me.pid, ts: this.stamp() }); }
   requestRematch() { this.send({ t: 're' }); this.wantRematch = true; this.checkRematch(); }
   gotRematch() { this.oppRematch = true; this.checkRematch(); }
   checkRematch() {

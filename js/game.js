@@ -1,5 +1,5 @@
 // 한 판의 진행: 착수, 기록, 승패, AI 차례, 시간, 무르기, 힌트
-import { createBoard, play, undo, winLineAt, fiveCells, openFourCells, moveSummary, emptyCount, boardState, rocksOf, BLACK, WHITE, rng32 } from './engine/core.js';
+import { createBoard, play, undo, winLineAt, fiveCells, openFourCells, moveSummary, emptyCount, boardState, rocksOf, BLACK, WHITE, rng32, isForbidden, forbiddenCells } from './engine/core.js';
 import { askAI, resetAI } from './aiclient.js';
 
 const newTrack = () => ({ myStones: 0, blocks4: 0, blocks3: 0, open4: 0, open3: 0, double: 0, fours: 0, first: null, winDiag: false, winDir: null });
@@ -37,6 +37,8 @@ export class Game {
   place(x, y, c, opts = {}) {
     const b = this.b;
     if (this.over || c !== this.turn || b.cells[y * b.size + x] !== 0) return false;
+    // 일반룰: 쌍삼(3-3)은 둘 수 없다 (상대 기기에서 온 수는 그쪽에서 이미 확인함)
+    if (!opts.remote && isForbidden(b, x, y, c)) { this.emit('forbidden', { x, y, c }); return false; }
     const opp = 3 - c;
     const oppFive = fiveCells(b, opp), oppOpen = openFourCells(b, opp);
     play(b, x, y, c);
@@ -126,6 +128,8 @@ export class Game {
   dangers(forColor) {
     const opp = 3 - forColor;
     return { danger: fiveCells(this.b, opp), warn: openFourCells(this.b, opp) };
+  }
+  bans() { return this.isHuman(this.turn) && !this.over ? forbiddenCells(this.b, this.turn) : [];
   }
   // 시간 제한
   startTimer() {

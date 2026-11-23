@@ -15,6 +15,7 @@ import { initFx, burst, shower, shake, stamp, floatText } from './fx.js';
 import { online } from './online.js';
 import { ART } from './art.js';
 import { pickPhoto, isPhoto } from './photo.js';
+import { LESSONS, WORLD_TIPS, lessonBoard } from './lessons.js';
 import { sync, startSync, stopSync, logGame, loadGames, adoptRemote, deleteRemote } from './sync.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -22,12 +23,14 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const app = $('#app');
+let warnTurn = 0;
 let cleanups = [], cur = null, playMs = 0, playT0 = 0, restNext = 0, seenScenes = [];
 
 // ---------------- 공통 도구
 function go(name, arg) {
   for (const f of cleanups) try { f(); } catch (e) {}
   cleanups = []; cur = name;
+  if (name !== 'game') { if (pendingUpdate) checkUpdate(); setTimeout(showLetters, 600); }
   app.innerHTML = ''; app.className = 'screen-' + name; window.scrollTo(0, 0);
   SCREENS[name](arg);
   if (online.state !== 'off' && !['game'].includes(name)) online.setStatus(S.settings.noInvites ? 'busy' : 'idle');
@@ -97,6 +100,12 @@ function boot() {
   if (S.seenVersion && S.seenVersion !== VERSION) setTimeout(() => toast(`✨ 새 버전 v${VERSION}으로 업데이트됐어요! <u>무엇이 바뀌었는지 보기</u>`, 6000, 'clickable'), 1200);
   S.seenVersion = VERSION; save();
   online.on('invite', onInvite);
+  online.on('letter', onLetter);
+  window.addEventListener('pagehide', () => online.goodbye());
+  window.addEventListener('pageshow', e => { if (e.persisted && S.familyCode) { online.disconnect(); connectOnline(); } });
+  // 새 버전이 올라오면 자동으로 새로 고침(대국 중이면 끝난 뒤)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+  setInterval(checkUpdate, 5 * 60000);
   online.on('start', g => onOnlineStart(g));
   online.on('cancel', () => { if (inviteModal) { inviteModal.close('gone'); toast('신청이 취소됐어요'); } });
   // 파이어베이스 기록 맞추기
@@ -108,6 +117,18 @@ function boot() {
   if (S.familyCode) startSync();
   if (!p) go(profiles().length || S.familyCode ? 'profiles' : 'create');
   else { touchDay(p); save(); connectOnline(); go('home'); }
+}
+let pendingUpdate = false;
+async function checkUpdate() {
+  try {
+    const t = await fetch('js/version.js?u=' + Date.now(), { cache: 'no-store' }).then(r => r.text());
+    const v = (t.match(/VERSION = '([\d.]+)'/) || [])[1];
+    if (!v || v === VERSION) return;
+    if (G && !G.over) { pendingUpdate = true; return; }
+    pendingUpdate = false;
+    toast(`✨ 새 버전 v${esc(v)}이 나왔어요! 새로 고칠게요`, 2500);
+    setTimeout(() => location.reload(), 2000);
+  } catch (e) {}
 }
 function connectOnline() { if (S.familyCode) startSync(); const p = P(); if (p && S.familyCode) online.connect(S.familyCode, p); }
 
@@ -245,7 +266,7 @@ SCREENS.map = () => {
   app.innerHTML = `<div class="map">
     <div class="topbar"><button class="btn-icon" id="back">◀</button><h2>${w.emoji} ${w.name}</h2><span class="pill">⭐ ${stars}/30</span></div>
     <div class="world-tabs">${WORLDS.map(x => `<button class="wtab ${x.n === w.n ? 'on' : ''} ${worldOpen(x.n) ? '' : 'locked'}" data-w="${x.n}">${worldOpen(x.n) ? x.emoji : '🔒'}<small>${x.n}</small></button>`).join('')}</div>
-    <div class="world-info glass">배울 기술: <b>${w.skill}</b> · 판 ${w.size}×${w.size}${(p.bosses || []).includes(w.n) ? ` · 보스 친구 ${foeFace(stageInfo(w.n * 10).foe)}` : ''}</div>
+    <div class="world-info glass"><button class="btn small lesson-btn" id="lesson">📖 오목 교실</button> 배울 기술: <b>${w.skill}</b> · 판 ${w.size}×${w.size}${(p.bosses || []).includes(w.n) ? ` · 보스 친구 ${foeFace(stageInfo(w.n * 10).foe)}` : ''}</div>
     ${worldOpen(w.n) ? `<div class="path">${Array.from({ length: 10 }, (_, i) => {
       const n = (w.n - 1) * 10 + i + 1, info = stageInfo(n), st = p.stages[n]?.stars || 0, ok = stagePlayable(p, n);
       return `<button class="node ${info.boss ? 'boss' : ''} ${ok ? '' : 'locked'} ${n === nx ? 'next' : ''}" data-n="${n}" style="--i:${i}">
@@ -263,9 +284,35 @@ SCREENS.map = () => {
     if (nd) { const n = +nd.dataset.n; if (!stagePlayable(p, n)) { toast('🔒 앞 단계를 먼저 깨요!'); return; } stageModal(n); }
   };
   if ($('#skip')) $('#skip').onclick = () => stageModal(w.n * 10, true);
+  if ($('#lesson')) $('#lesson').onclick = e => { e.stopPropagation(); showLesson(w.n); };
 };
 
+// 오목 교실: 그림 + 설명을 한 장씩 넘겨 본다
+function showLesson(wn) {
+  const pages = LESSONS[wn] || []; if (!pages.length) return Promise.resolve();
+  const w = WORLDS[wn - 1];
+  let k = 0;
+  const m = modal(`<div class="lesson"><div class="lesson-top"><span class="lesson-guide">${guideFace('base')}</span><div><small>${w.emoji} ${esc(w.name)} · 오목 교실</small><h2 id="ls-t"></h2></div></div>
+    <div id="ls-d"></div><p class="lesson-text" id="ls-x"></p>
+    <div class="row"><button class="btn" id="ls-prev">◀</button><span id="ls-k"></span><button class="btn primary" id="ls-next"></button></div></div>`, { dismiss: false, cls: 'wide' });
+  const show = () => {
+    const pg = pages[k];
+    $('#ls-t', m.el).textContent = pg.t;
+    $('#ls-d', m.el).innerHTML = pg.d ? lessonBoard(pg.d) : '';
+    $('#ls-x', m.el).innerHTML = pg.x;
+    $('#ls-k', m.el).textContent = pages.length > 1 ? `${k + 1} / ${pages.length}` : '';
+    $('#ls-prev', m.el).style.visibility = k ? 'visible' : 'hidden';
+    $('#ls-next', m.el).textContent = k < pages.length - 1 ? '다음 ▶' : '알겠어!';
+  };
+  $('#ls-prev', m.el).onclick = () => { if (k > 0) { k--; show(); } };
+  $('#ls-next', m.el).onclick = () => { if (k < pages.length - 1) { k++; sound.play('select'); show(); } else { sound.play('confirm'); m.close('ok'); } };
+  show();
+  return m.done;
+}
+
 async function stageModal(n, skip) {
+  const p0 = P(), wn0 = Math.ceil(n / 10);
+  if (!(p0.lessons || []).includes(wn0) && LESSONS[wn0]) { await showLesson(wn0); p0.lessons = [...(p0.lessons || []), wn0]; save(); }
   const p = P(), info = stageInfo(n), st = p.stages[n]?.stars || 0, L = limitsFor(n);
   const pers = { calm: '느긋함', diag: '대각선 좋아함', defense: '수비형', attack: '공격형', tricky: '변칙형', wall: '철벽 수비형', reader: '수읽기형', perfect: '완벽형', balanced: '균형형' }[info.foe.personality];
   const helper = (p.stageLoss?.[n] || 0) >= 3;
@@ -294,7 +341,7 @@ function startAI(n, opt = {}) {
   const players = { [hc]: { kind: 'human', name: p.name, avatar: p.avatar, photo: myPhoto(p), profile: p }, [ac]: { kind: 'ai', name: info.foe.name, avatar: info.foe.emoji, img: info.foe.img } };
   const g = new Game({ mode: 'ai', size: info.size, rocks, pre, players, stage: n, personality: info.foe.personality, anchor,
     speed: info.speed, undoMax: L.undo, hintMax: L.hint + (opt.helper ? 2 : 0) });
-  startGame(g, { mode: 'ai', info, helper: opt.helper, skip: opt.skip, sceneId: info.scene || pickScene(p), warn: S.settings.warn && (n <= 50 || opt.helper) });
+  startGame(g, { mode: 'ai', info, helper: opt.helper, skip: opt.skip, sceneId: info.scene || pickScene(p), warn: !S.settings.warn ? 0 : (opt.helper || n <= 20) ? 2 : n <= 40 ? 1 : 0 });
 }
 function startLocal(cfg) {
   const p = P();
@@ -351,6 +398,7 @@ SCREENS.game = () => {
       else { const hc = ctx.mode === 'online' ? ctx.og.myColor : g.humanColor(); if (ctx.mode === 'online') online.send({ t: 'rs' }); g.resign(hc); }
     }
   };
+  g.on('forbidden', () => { sound.play('error'); toast(`<span class="toast-face">${guideFace('wow')}</span> ✕ 자리는 쌍삼(3-3)이라 둘 수 없어요`, 2200, 'warn'); });
   g.on('update', refreshHud).on('move', onMove).on('thinking', on => setThinking(on)).on('timer', onTimer).on('timeout', onTimeout).on('end', onEnd);
   if (ctx.mode === 'online') setupOnlineGame();
   refreshHud();
@@ -358,6 +406,7 @@ SCREENS.game = () => {
   const intro = ctx.mode === 'ai' ? (info.boss ? `👑 보스 등장! ${foeFace(info.foe)} ${esc(info.foe.name)}` : `${foeFace(info.foe)} ${esc(info.foe.name)}와(과) 대결!`) : ctx.mode === 'local' ? `${esc(pl(1).name)} ⚫ vs ⚪ ${esc(pl(2).name)}` : `${esc(pl(1).name)} ⚫ vs ⚪ ${esc(pl(2).name)}`;
   banner(intro, info?.boss ? 'boss' : '');
   sound.play(info?.boss ? 'boss' : 'start');
+  if (ctx.mode === 'ai' && WORLD_TIPS[info.world.n]) setTimeout(() => { if (G === g && !g.over) toast(`<span class="toast-face">${guideFace('pat')}</span> ${WORLD_TIPS[info.world.n]}`, 3200); }, 1800);
   setTimeout(() => { if (G === g && !g.over) g.start(); }, 900);
 };
 function banner(text, cls = '') {
@@ -388,15 +437,23 @@ function fxAtCell(x, y, text, color) {
   floatText(text, r.left + (x + 0.5) * view.cell, r.top + (y + 0.5) * view.cell - 20, color);
 }
 let warnAt = -1;
+// 위험 알림: 1~20단계는 자리까지 보여 주고, 21~40단계는 느리가 말로만 알려 주고(직접 찾기), 41단계부터는 없음
+let lastTip = '';
 function refreshWarn() {
   const g = G; if (!g || g.over) return;
-  if (warnAt === g.b.moves.length) return;
-  warnAt = g.b.moves.length;
-  if (gctx.warn && g.isHuman(g.turn) && gctx.mode === 'ai') {
+  if (warnAt === g.b.moves.length && warnTurn === g.turn) return;
+  warnAt = g.b.moves.length; warnTurn = g.turn;
+  const hl = { ...view.hl, ban: g.bans(), danger: [], warn: [] };
+  if (gctx.mode === 'ai' && gctx.warn && g.isHuman(g.turn)) {
     const d = g.dangers(g.turn);
-    view.setHL({ ...view.hl, danger: d.danger, warn: d.danger.length ? [] : d.warn });
-    if (d.danger.length) { sound.play('warn', { vol: 0.6 }); toast(`<span class="toast-face">${guideFace('wow')}</span> 위험해! 빨간 곳을 막아야 해`, 1800, 'warn'); }
+    if (gctx.warn >= 2) {
+      hl.danger = d.danger; hl.warn = d.danger.length ? [] : d.warn;
+      if (d.danger.length) { sound.play('warn', { vol: 0.6 }); toast(`<span class="toast-face">${guideFace('wow')}</span> 위험해! 빨간 곳을 막아야 해`, 1800, 'warn'); }
+      else if (d.warn.length && lastTip !== 'w' + warnAt) { lastTip = 'w' + warnAt; toast(`<span class="toast-face">${guideFace('pat')}</span> 상대의 열린 3! 주황 동그라미 중 한 곳을 막아 봐`, 2200, 'warn'); }
+    } else if (d.danger.length) { sound.play('warn', { vol: 0.5 }); toast(`<span class="toast-face">${guideFace('wow')}</span> 상대가 4개를 만들었어! 어디를 막아야 할지 찾아봐`, 2400, 'warn'); }
+    else if (d.warn.length) toast(`<span class="toast-face">${guideFace('pat')}</span> 상대의 열린 3이 보여. 그냥 두면 큰일 나!`, 2400, 'warn');
   }
+  view.setHL(hl);
 }
 function refreshHud() {
   const g = G; if (!g || cur !== 'game') return;
@@ -861,16 +918,19 @@ SCREENS.lobby = () => {
     if (cur !== 'lobby') return;
     const list = online.list();
     const st = { on: '<span class="dot on"></span>연결됨', connecting: '<span class="dot"></span>연결 중…', reconnecting: '<span class="dot"></span>다시 연결 중…', error: '⚠️ 연결 안 됨', off: '<span class="dot"></span>꺼짐' }[online.state] || '';
-    const statusTxt = s => s === 'playing' ? '🔴 대국 중' : s === 'busy' ? '🟡 바빠요' : '🟢 대기 중';
+    const statusTxt = s => s === 'playing' ? '🔴 대국 중' : s === 'busy' ? '🟡 바빠요' : '🟢 지금 접속 중';
+    const ago = ts => { const m = Math.max(0, Math.round((online.now() - (+ts || 0)) / 60000)); return !ts ? '' : m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전`; };
+    const onN = list.filter(m => m.online).length;
     $('#lob').innerHTML = `
       <div class="me-card glass small"><span class="av-big">${avatarOf(p)}</span><div class="me-info"><b>${esc(p.name)}</b> ${titleBadge(p)}<div>${tierBadge(p.rating.step, p.rating.r)}</div></div>
         <label class="check"><input type="checkbox" id="noinv" ${S.settings.noInvites ? '' : 'checked'}> 신청 받기</label></div>
-      <div class="conn">${st} · 가족 코드 <b>${esc(S.familyCode)}</b></div>
-      <div class="members">${list.length ? list.map(m => `<div class="member ${m.online ? '' : 'off'}">
+      <div class="conn">${st} · 가족 코드 <b>${esc(S.familyCode)}</b> · 가족 ${list.length}명 (접속 ${onN}명)</div>
+      <p class="hint-text lobby-tip">이 링크로 들어온 가족이 모두 보여요. 이름을 눌러 도전해요! 접속하지 않은 사람에게는 📮 도전장을 남길 수 있어요.</p>
+      <div class="members">${list.length ? list.map(m => `<button class="member ${m.online ? '' : 'off'}" data-ch="${esc(m.pid)}">
           <span class="av-mid">${faceOf(m)}</span>
-          <div class="m-info"><b>${esc(m.name)}</b> <span class="lv-badge">Lv.${+m.level || 1}</span><div>${tierBadge(+m.step || 0, +m.r || 1000)}</div><small>${m.online ? statusTxt(m.s) : '⚪ 접속 안 함'}</small></div>
-          ${m.online && m.s === 'idle' ? `<button class="btn primary" data-ch="${esc(m.pid)}">도전!</button>` : ''}</div>`).join('')
-      : '<p class="empty">아직 아무도 없어요. 가족에게 링크를 보내 주세요!</p>'}</div>`;
+          <div class="m-info"><b>${esc(m.name)}</b> <span class="lv-badge">Lv.${+m.level || 1}</span><div>${tierBadge(+m.step || 0, +m.r || 1000)}</div><small>${m.online ? statusTxt(m.s) : `⚪ 접속 안 함${m.ts ? ' · ' + ago(m.ts) + ' 다녀감' : ''}`}</small></div>
+          <span class="btn ${m.online && m.s === 'idle' ? 'primary' : ''} ch-btn">${m.online && m.s === 'idle' ? '도전!' : '📮 도전장'}</span></button>`).join('')
+      : `<p class="empty">아직 아무도 없어요. 🔗 가족에게 링크를 보내 주세요!<br><small>한 기기(같은 브라우저)에서는 한 사람만 들어올 수 있어요. 다른 휴대폰이나 태블릿에서 링크를 열고 프로필을 만들면 여기에 나타나요.</small></p>`}</div>`;
     const ni = $('#noinv'); if (ni) ni.onchange = () => { S.settings.noInvites = !ni.checked; save(); online.setStatus(S.settings.noInvites ? 'busy' : 'idle'); };
   };
   app.innerHTML = `<div class="panel lobby"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>🌐 가족 대전실</h2><button class="btn-icon" id="share" title="링크 공유">🔗</button></div>
@@ -890,6 +950,16 @@ async function shareLink() {
 }
 async function challenge(pid) {
   const p = P(), m = online.list().find(x => x.pid === pid); if (!m) return;
+  if (!(m.online && m.s === 'idle')) {
+    const why = !m.online ? '지금 접속해 있지 않아요.' : m.s === 'playing' ? '지금 다른 대국 중이에요.' : '지금은 신청을 받지 않아요.';
+    const v = await modal(`<div class="stage-head"><span class="foe-big">${faceOf(m)}</span><div><h2>${esc(m.name)}</h2><p>${why}</p></div></div>
+      <p>📮 <b>도전장</b>을 남기면 ${esc(m.name)}가 게임을 열 때 알려 줘요. (3일 동안)</p>
+      <div class="row"><button class="btn" data-v="no">취소</button><button class="btn primary big" data-v="go">📮 도전장 남기기</button></div>`).done;
+    if (v !== 'go') return;
+    online.sendLetter(pid); p.stats.invitesSent++; save(); sound.play('open');
+    toast(`📮 ${esc(m.name)}에게 도전장을 남겼어요!`);
+    return;
+  }
   const d = previewDelta(p.rating.r, +m.r || 1000, p.rating.games);
   let mode = 'rank', speed = 30;
   const md = modal(`<div class="stage-head"><span class="foe-big">${faceOf(m)}</span><div><h2>${esc(m.name)}에게 도전!</h2><div>${tierBadge(+m.step || 0, +m.r || 1000)}</div></div></div>
@@ -913,6 +983,25 @@ async function challenge(pid) {
   if (v === 'cancel' || v === 'timeout') { online.cancelInvite(); if (v === 'timeout') toast('대답이 없어요. 나중에 다시 해 봐요 🙏'); }
   if (v === 'declined') toast('지금은 어렵대요 🙏');
   if (v === 'busy') toast('지금 바쁘대요 (모험 중이거나 대국 중) 🙏');
+}
+// 도전장 받기: 대국 중이면 끝난 뒤에 보여 준다
+const letters = [];
+function onLetter(m) { if (!letters.some(x => x.id === m.id)) letters.push(m); showLetters(); }
+async function showLetters() {
+  if (!letters.length || (G && !G.over) || inviteModal || cur === 'game' || showLetters.busy) return;
+  showLetters.busy = true;
+  const m = letters.shift();
+  const mem = online.list().find(x => x.pid === m.from.pid);
+  const live = mem && mem.online && mem.s === 'idle';
+  const mins = Math.max(0, Math.round((online.now() - (+m.ts || 0)) / 60000));
+  sound.play('invite');
+  const v = await modal(`<div class="waiting"><span class="foe-big pulse">${faceOf(mem || m.from)}</span><h2>📮 ${esc(m.from.name)}의 도전장!</h2>
+    <p>${mins < 1 ? '방금' : mins < 60 ? mins + '분 전' : Math.round(mins / 60) + '시간 전'}에 도전장을 남겼어요.${live ? '<br><b>지금 접속해 있어요!</b>' : ''}</p>
+    <div class="row"><button class="btn" data-v="no">나중에</button>${live ? '<button class="btn primary big" data-v="go">지금 도전하기!</button>' : '<button class="btn primary" data-v="back">📮 나도 도전장 보내기</button>'}</div></div>`).done;
+  showLetters.busy = false;
+  if (v === 'go') { await challenge(m.from.pid); }
+  else if (v === 'back') { online.sendLetter(m.from.pid); toast(`📮 ${esc(m.from.name)}에게 도전장을 보냈어요!`); }
+  setTimeout(showLetters, 400);
 }
 async function onInvite(inv) {
   if (G && !G.over) { online.respond(inv, false); return; }
@@ -1132,6 +1221,7 @@ SCREENS.settings = () => {
     <h3>👤 프로필 (${esc(p.name)})</h3>
     <label class="field">이름 바꾸기<div class="row"><input id="s-nm" maxlength="8" value="${esc(p.name)}"><button class="btn" id="s-nm-ok">저장</button></div></label>
     <div class="row wrap"><button class="btn" id="s-exp">📤 다른 기기로 옮기기</button><button class="btn" id="s-imp">📥 가져오기</button><button class="btn danger" id="s-del">🗑️ 이 프로필 지우기</button></div>
+    <div class="row wrap"><button class="btn" id="s-reset">🗺️ 모험 처음부터 다시 하기</button></div>
     <h3>ℹ️ 정보</h3>
     <div class="row wrap"><button class="btn" id="s-log">📜 업데이트 내역</button><button class="btn" id="s-cred">🎼 만든 사람들</button></div>
     <p class="hint-text">버전 v${VERSION} (${BUILD_DATE}) · 이 기기와 파이어베이스에 저장 · 광고·결제 없음</p></div>`;
@@ -1167,6 +1257,11 @@ SCREENS.settings = () => {
     deleteProfile(p.pid); go(profiles().length || S.familyCode ? 'profiles' : 'create');
   };
   $('#s-log').onclick = showChangelog;
+  $('#s-reset').onclick = async () => {
+    if (!(await confirmBox(`${esc(p.name)}의 모험을 1단계부터 다시 할까요?<br><small>단계 별과 보스 기록만 지워져요. 레벨·업적·꾸미기·대전 점수는 그대로예요.</small>`, '처음부터', '취소'))) return;
+    p.stages = {}; p.bosses = []; p.stageLoss = {}; p.lessons = []; save();
+    toast('🗺️ 모험을 1단계부터 다시 시작해요!'); go('home');
+  };
   $('#s-cred').onclick = () => modal(`<h2>🎼 만든 사람들</h2><div class="scroll credits">
     <p><b>음악</b> MintoDog — Cozy·Magic·Sci-fi Puzzle, Amusement park Stage (CC0, OpenGameArt)</p>
     <p><b>효과음</b> Kenney — Casino Audio, Interface Sounds, Music Jingles (CC0, kenney.nl)</p>
