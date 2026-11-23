@@ -1,0 +1,16 @@
+{
+  "name": "오목 별빛 대모험",
+  "short_name": "별빛 오목",
+  "description": "초등학생을 위한 오목 게임 — 모험 100단계, 가족 온라인 대전",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#bfe6ff",
+  "theme_color": "#7b5cff",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
