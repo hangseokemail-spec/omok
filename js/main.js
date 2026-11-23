@@ -14,6 +14,7 @@ import { initScene, setScene, setSad, currentScene } from './scenes.js';
 import { initFx, burst, shower, shake, stamp, floatText } from './fx.js';
 import { online } from './online.js';
 import { ART } from './art.js';
+import { pickPhoto, isPhoto } from './photo.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -51,9 +52,13 @@ function confirmBox(text, yes = '네', no = '아니요') {
 const img = (src, alt) => `<img class="avimg" src="${src}" alt="${esc(alt || '')}" draggable="false">`;
 const avFace = a => ART.avatar[a] ? img(ART.avatar[a], a) : esc(a || '🙂');
 const foeFace = f => f.img ? img(f.img, f.name) : esc(f.emoji);
-const plFace = pl => pl.img ? img(pl.img, pl.name) : avFace(pl.avatar);
+const photoImg = (src, alt) => `<img class="avimg photo" src="${src}" alt="${esc(alt || '')}" draggable="false">`;
+// 사진 > 캐릭터 그림 > 이모지 순서로 얼굴을 보여 준다 (x: {photo?, img?, avatar, name})
+const faceOf = x => x?.photo && isPhoto(x.photo) ? photoImg(x.photo, x.name) : x?.img ? img(x.img, x.name) : avFace(x?.avatar);
+const myPhoto = p => p && p.photo && p.showPhoto !== false ? p.photo : null;
+const plFace = faceOf;
 const guideFace = k => ART.guide[k] ? img(ART.guide[k], '느리') : '🐢';
-const avatarOf = p => avFace(p?.avatar);
+const avatarOf = p => faceOf({ photo: myPhoto(p), name: p?.name, avatar: p?.avatar });
 function titleBadge(p) {
   const t = levelTitle(p.level);
   return `<span class="lv-badge" style="--c:${t.color === 'rainbow' ? '#ff5a7a' : t.color}">Lv.${p.level} ${esc(p.equip.title || t.name)}</span>`;
@@ -124,10 +129,13 @@ SCREENS.profiles = () => {
 
 SCREENS.create = () => {
   sound.bgm('title');
-  let av = AVATARS_FREE[(Math.random() * AVATARS_FREE.length) | 0];
+  let av = AVATARS_FREE[(Math.random() * AVATARS_FREE.length) | 0], photo = null;
+  const pickHtml = () => (photo ? `<button class="av-opt ${av === '__photo' ? 'on' : ''}" data-a="__photo">${photoImg(photo, '내 사진')}</button>` : '')
+    + AVATARS_FREE.map(a => `<button class="av-opt ${a === av ? 'on' : ''}" data-a="${a}">${avFace(a)}</button>`).join('');
   app.innerHTML = `<div class="panel center-col"><h1 class="logo">⚫ 오목 별빛 대모험 ⚪</h1>
     <p class="sub">내 캐릭터를 골라요</p>
-    <div class="av-pick">${AVATARS_FREE.map(a => `<button class="av-opt ${a === av ? 'on' : ''}" data-a="${a}">${avFace(a)}</button>`).join('')}</div>
+    <div class="av-pick">${pickHtml()}</div>
+    <div class="photo-row"><span>내 사진으로 하기</span><button class="btn small" id="ph-album">🖼️ 사진함</button><button class="btn small" id="ph-cam">📷 사진 찍기</button></div>
     <label class="field">이름 (8글자까지)<input id="nm" maxlength="8" placeholder="예: 별명" autocomplete="off"></label>
     <div class="row"><button class="btn" id="cancel" ${profiles().length ? '' : 'hidden'}>돌아가기</button><button class="btn primary big" id="ok">시작하기!</button></div>
     <p class="hint-text">이름은 가족 대전실에서 다른 사람에게도 보여요.</p></div>`;
@@ -135,11 +143,19 @@ SCREENS.create = () => {
     const a = e.target.closest('[data-a]');
     if (a) { av = a.dataset.a; $$('.av-opt').forEach(b => b.classList.toggle('on', b.dataset.a === av)); }
   };
+  const getPhoto = async how => {
+    const url = await pickPhoto(how, modal, toast);
+    if (!url) return;
+    photo = url; av = '__photo'; $('.av-pick').innerHTML = pickHtml(); sound.play('pop');
+  };
+  $('#ph-album').onclick = () => getPhoto('album');
+  $('#ph-cam').onclick = () => getPhoto('camera');
   $('#cancel').onclick = () => go('profiles');
   $('#ok').onclick = () => {
     const name = $('#nm').value.trim();
     if (!name) { toast('이름을 써 주세요'); $('#nm').focus(); return; }
-    const p = newProfile(name, av);
+    const p = newProfile(name, av === '__photo' ? AVATARS_FREE[0] : av);
+    if (photo) { p.photo = photo; p.showPhoto = av === '__photo'; }
     touchDay(p);
     const got = checkAchievements(p, null); save();
     connectOnline();
@@ -257,7 +273,7 @@ function startAI(n, opt = {}) {
   const loss = p.stageLoss?.[n] || 0;
   let anchor = null;
   if (n <= 10 && loss >= 3) anchor = Math.max(1, anchorPos(n) - 0.6); // 새싹 숲에서만 몰래 살짝 쉽게
-  const players = { [hc]: { kind: 'human', name: p.name, avatar: p.avatar, profile: p }, [ac]: { kind: 'ai', name: info.foe.name, avatar: info.foe.emoji, img: info.foe.img } };
+  const players = { [hc]: { kind: 'human', name: p.name, avatar: p.avatar, photo: myPhoto(p), profile: p }, [ac]: { kind: 'ai', name: info.foe.name, avatar: info.foe.emoji, img: info.foe.img } };
   const g = new Game({ mode: 'ai', size: info.size, rocks, pre, players, stage: n, personality: info.foe.personality, anchor,
     speed: info.speed, undoMax: L.undo, hintMax: L.hint + (opt.helper ? 2 : 0) });
   startGame(g, { mode: 'ai', info, helper: opt.helper, skip: opt.skip, sceneId: info.scene || pickScene(p), warn: S.settings.warn && (n <= 50 || opt.helper) });
@@ -443,7 +459,7 @@ async function onEnd(r) {
 }
 async function celebrate(g, ctx, r, sm, winnerName) {
   const p = P(), sc = currentScene();
-  const winP = ctx.mode === 'local' ? g.players[r.winner] : { avatar: p.avatar, profile: p };
+  const winP = ctx.mode === 'local' ? g.players[r.winner] : { avatar: p.avatar, photo: myPhoto(p), name: p.name, profile: p };
   const eq = winP.profile ? winP.profile.equip : p.equip;
   const eff = EFFECTS.find(e => e.id === eq.effect) || EFFECTS[0];
   sound.bgm(null);
@@ -465,7 +481,7 @@ async function sadness(g, ctx, r, sm) {
   if (S.settings.sadFx) setSad(true);
   sound.play('sad');
   setTimeout(() => sound.play('lose', { vol: 0.55 }), 900);
-  const pose = showPose(avFace(p.avatar), r.reason === 'resign' ? '다음엔 끝까지 해 보자!' : '아쉬워요…', 'lose');
+  const pose = showPose(avatarOf(p), r.reason === 'resign' ? '다음엔 끝까지 해 보자!' : '아쉬워요…', 'lose');
   await wait(1300);
   if (pose) { const t = document.createElement('div'); t.className = 'turtle'; t.innerHTML = `<span class="tt">${guideFace('pat')}</span><span class="pat">토닥토닥</span><div class="say">${esc(sm?.cheer || '괜찮아! 다음엔 이길 수 있어!')}</div>`; pose.appendChild(t); }
   await wait(1900);
@@ -601,7 +617,7 @@ function showResult(g, ctx, outcome, sm, winnerName) {
   if (ctx.mode === 'ai') starsHtml = `<div class="res-stars">${[1, 2, 3].map(i => `<span class="rstar ${i <= sm.stars ? 'on' : ''}" style="--d:${i * 0.35}s">★</span>`).join('')}</div>
     <div class="res-mission ${sm.mission ? 'ok' : ''}">${sm.mission ? '🎯 미션 성공!' : '🎯 미션: ' + esc(info.missionText)}</div>`;
   const rt = sm.rating ? `<div class="res-rating">${tierBadge(sm.rating.stepAfter)} <b>${sm.rating.after}점</b> <span class="${sm.rating.delta >= 0 ? 'up' : 'down'}">(${sm.rating.delta >= 0 ? '+' : ''}${sm.rating.delta})</span>${sm.rating.shield ? ` <small>🛡️보호막 ${sm.rating.shield}</small>` : ''}</div>` : '';
-  const local = ctx.mode === 'local' ? sm.others.map(o => `<div class="res-line">${avFace(o.pp.avatar)} ${esc(o.pp.name)}: +${o.xp.gained} 경험치${o.rt ? ` · ${tierOf(o.rt.stepAfter).label} ${o.rt.after}점 (${o.rt.delta >= 0 ? '+' : ''}${o.rt.delta})` : ''}${o.xp.levels.length ? ` · 🎉 Lv.${o.pp.level}!` : ''}</div>`).join('') : '';
+  const local = ctx.mode === 'local' ? sm.others.map(o => `<div class="res-line">${avatarOf(o.pp)} ${esc(o.pp.name)}: +${o.xp.gained} 경험치${o.rt ? ` · ${tierOf(o.rt.stepAfter).label} ${o.rt.after}점 (${o.rt.delta >= 0 ? '+' : ''}${o.rt.delta})` : ''}${o.xp.levels.length ? ` · 🎉 Lv.${o.pp.level}!` : ''}</div>`).join('') : '';
   const others = ctx.mode !== 'local' ? sm.others.map(o => `<div class="res-line">${o}</div>`).join('') : '';
   let btns = '';
   if (ctx.mode === 'ai') {
@@ -721,7 +737,7 @@ function replayView(g, r) {
     m.close(); rv.destroy();
     const pp = P(); pp.stats.replays++; const got = checkAchievements(pp, null); save(); showAchievements(got);
     const info = gctx.info, L = limitsFor(info.n), hc = humanColor();
-    const players = { [hc]: { kind: 'human', name: pp.name, avatar: pp.avatar, profile: pp }, [3 - hc]: { kind: 'ai', name: info.foe.name, avatar: info.foe.emoji } };
+    const players = { [hc]: { kind: 'human', name: pp.name, avatar: pp.avatar, photo: myPhoto(pp), profile: pp }, [3 - hc]: { kind: 'ai', name: info.foe.name, avatar: info.foe.emoji } };
     const ng = new Game({ mode: 'ai', size: g.size, rocks: g.rocks, pre: moves.slice(0, r.ply), players, stage: info.n, personality: info.foe.personality, undoMax: L.undo, hintMax: L.hint });
     ng.turn = hc; ng.assisted = true;
     startGame(ng, { ...gctx, helper: true });
@@ -769,7 +785,7 @@ SCREENS.local = () => {
   $('#go').onclick = () => {
     bp = $('#bp').value; wp = $('#wp').value; ranked = $('#rk').checked;
     if (bp === wp && bp !== 'guest') { toast('서로 다른 사람을 골라요'); return; }
-    const mk = id => { if (id === 'guest') return { name: '손님', avatar: '🙂', profile: null }; const x = S.profiles[id]; return { name: x.name, avatar: x.avatar, profile: x }; };
+    const mk = id => { if (id === 'guest') return { name: '손님', avatar: '🙂', profile: null }; const x = S.profiles[id]; return { name: x.name, avatar: x.avatar, photo: myPhoto(x), profile: x }; };
     const black = mk(bp), white = mk(wp);
     const rk = ranked && black.profile && white.profile;
     if (ranked && !rk) toast('손님이 있으면 친선전으로 해요');
@@ -802,7 +818,7 @@ SCREENS.lobby = () => {
         <label class="check"><input type="checkbox" id="noinv" ${S.settings.noInvites ? '' : 'checked'}> 신청 받기</label></div>
       <div class="conn">${st} · 가족 코드 <b>${esc(S.familyCode)}</b></div>
       <div class="members">${list.length ? list.map(m => `<div class="member ${m.online ? '' : 'off'}">
-          <span class="av-mid">${avFace(m.avatar)}</span>
+          <span class="av-mid">${faceOf(m)}</span>
           <div class="m-info"><b>${esc(m.name)}</b> <span class="lv-badge">Lv.${+m.level || 1}</span><div>${tierBadge(+m.step || 0, +m.r || 1000)}</div><small>${m.online ? statusTxt(m.s) : '⚪ 접속 안 함'}</small></div>
           ${m.online && m.s === 'idle' ? `<button class="btn primary" data-ch="${esc(m.pid)}">도전!</button>` : ''}</div>`).join('')
       : '<p class="empty">아직 아무도 없어요. 가족에게 링크를 보내 주세요!</p>'}</div>`;
@@ -827,7 +843,7 @@ async function challenge(pid) {
   const p = P(), m = online.list().find(x => x.pid === pid); if (!m) return;
   const d = previewDelta(p.rating.r, +m.r || 1000, p.rating.games);
   let mode = 'rank', speed = 30;
-  const md = modal(`<div class="stage-head"><span class="foe-big">${avFace(m.avatar)}</span><div><h2>${esc(m.name)}에게 도전!</h2><div>${tierBadge(+m.step || 0, +m.r || 1000)}</div></div></div>
+  const md = modal(`<div class="stage-head"><span class="foe-big">${faceOf(m)}</span><div><h2>${esc(m.name)}에게 도전!</h2><div>${tierBadge(+m.step || 0, +m.r || 1000)}</div></div></div>
     <div class="field">방식<div class="seg" id="cm"><button class="on" data-m="rank">🏅 랭크전</button><button data-m="friendly">🕊️ 친선전</button></div></div>
     <p class="stakes" id="stk">랭크전: 이기면 <b class="up">+${d.win}점</b> · 지면 <b class="down">${d.lose}점</b></p>
     <div class="field">한 수 시간<div class="seg" id="cs"><button data-s="60">느긋하게 60초</button><button class="on" data-s="30">보통 30초</button></div></div>
@@ -839,7 +855,7 @@ async function challenge(pid) {
   p.stats.invitesSent++; const got = checkAchievements(p, null); save(); showAchievements(got);
   sound.play('open');
   let left = 15;
-  const wm = modal(`<div class="waiting"><span class="foe-big pulse">${avFace(m.avatar)}</span><h2>${esc(m.name)}에게 신청했어요!</h2><p>대답을 기다리는 중… <b id="wl">${left}</b>초</p>
+  const wm = modal(`<div class="waiting"><span class="foe-big pulse">${faceOf(m)}</span><h2>${esc(m.name)}에게 신청했어요!</h2><p>대답을 기다리는 중… <b id="wl">${left}</b>초</p>
     <div class="row"><button class="btn" data-v="cancel">신청 취소</button></div></div>`, { dismiss: false });
   const timer = setInterval(() => { left--; const el = $('#wl', wm.el); if (el) el.textContent = left; if (left <= 0) { wm.close('timeout'); } }, 1000);
   const offD = online.on('declined', (msg) => wm.close(msg.busy ? 'busy' : 'declined'));
@@ -854,7 +870,7 @@ async function onInvite(inv) {
   if (inviteModal) { online.respond(inv, false); return; }
   sound.jingle('invite', 1500); sound.play('invite');
   let left = 15;
-  inviteModal = modal(`<div class="waiting"><span class="foe-big pulse">${avFace(inv.from.avatar)}</span><h2>${esc(inv.from.name)}가 대전을 신청했어요!</h2>
+  inviteModal = modal(`<div class="waiting"><span class="foe-big pulse">${faceOf(inv.from)}</span><h2>${esc(inv.from.name)}가 대전을 신청했어요!</h2>
     <p>${inv.mode === 'rank' ? '🏅 랭크전' : '🕊️ 친선전'} · 한 수 ${+inv.speed}초 · ${tierOf(+inv.from.step || 0).label}</p><p><b id="il">${left}</b>초 안에 대답해요</p>
     <div class="row"><button class="btn" data-v="no">다음에</button><button class="btn primary big" data-v="yes">좋아, 하자!</button></div></div>`, { dismiss: false });
   const timer = setInterval(() => { left--; const el = $('#il', inviteModal?.el); if (el) el.textContent = left; if (left <= 0) inviteModal?.close('no'); }, 1000);
@@ -870,15 +886,15 @@ async function onOnlineStart(og) {
   const myColor = og.myColor;
   // VS 화면
   const d = previewDelta(me.r || 1000, op.r || 1000, p.rating.games);
-  const vs = modal(`<div class="vs-screen"><div class="vs-side"><span class="av-big">${avFace(me.avatar)}</span><b>${esc(me.name)}</b>${tierBadge(+me.step || 0)}<small>${myColor === 1 ? '⚫ 흑' : '⚪ 백'}</small></div>
-    <div class="vs-mid">VS</div><div class="vs-side"><span class="av-big">${avFace(op.avatar)}</span><b>${esc(op.name)}</b>${tierBadge(+op.step || 0)}<small>${myColor === 1 ? '⚪ 백' : '⚫ 흑'}</small></div></div>
+  const vs = modal(`<div class="vs-screen"><div class="vs-side"><span class="av-big">${avatarOf(p)}</span><b>${esc(me.name)}</b>${tierBadge(+me.step || 0)}<small>${myColor === 1 ? '⚫ 흑' : '⚪ 백'}</small></div>
+    <div class="vs-mid">VS</div><div class="vs-side"><span class="av-big">${faceOf(op)}</span><b>${esc(op.name)}</b>${tierBadge(+op.step || 0)}<small>${myColor === 1 ? '⚪ 백' : '⚫ 흑'}</small></div></div>
     ${og.mode === 'rank' ? `<p class="stakes">이기면 <b class="up">+${d.win}점</b> · 지면 <b class="down">${d.lose}점</b></p>` : '<p class="stakes">🕊️ 친선전</p>'}
     <p class="roulette">🎡 오늘의 무대: <b>${esc(sceneById(og.scene).name)}</b></p>`, { dismiss: false, cls: 'vs' });
   sound.play('start');
   await wait(2600); vs.close();
   const players = { 1: null, 2: null };
-  players[myColor] = { kind: 'human', name: p.name, avatar: p.avatar, profile: p };
-  players[3 - myColor] = { kind: 'remote', name: op.name, avatar: op.avatar };
+  players[myColor] = { kind: 'human', name: p.name, avatar: p.avatar, photo: myPhoto(p), profile: p };
+  players[3 - myColor] = { kind: 'remote', name: op.name, avatar: op.avatar, photo: isPhoto(op.photo) ? op.photo : null };
   const g = new Game({ mode: 'online', size: 15, players, speed: +og.speed || 30 });
   startGame(g, { mode: 'online', og, sceneId: og.scene, warn: false });
 }
@@ -941,7 +957,12 @@ SCREENS.custom = () => {
   const tabs = [['avatar', '🐰 캐릭터'], ['stone', '⚫ 돌'], ['board', '🟫 바둑판'], ['effect', '🎆 승리 효과'], ['pose', '🕺 포즈'], ['title', '🏷️ 칭호'], ['scene', '🏞️ 무대']];
   let items = '';
   const card = (k, v, label, preview, on) => { const ok = has(p, k, v) || (k === 'title'); return `<button class="cus ${on ? 'on' : ''} ${ok ? '' : 'locked'}" data-k="${k}" data-v="${esc(v)}">${preview}<b>${esc(label)}</b>${ok ? '' : `<small>🔒 ${esc(lvOf(k, v))}</small>`}</button>`; };
-  if (cusTab === 'avatar') items = [...AVATARS_FREE, ...AVATARS_MORE, '🐻‍❄️'].map(a => card('avatar', a, '', `<span class="cus-av">${avFace(a)}</span>`, p.avatar === a)).join('');
+  const usePh = !!myPhoto(p);
+  if (cusTab === 'avatar') items = `<div class="photo-panel full"><span class="cus-av">${p.photo ? photoImg(p.photo, '내 사진') : '🙂'}</span>
+      <div class="pp-text"><b>내 사진</b><small>사진함에서 고르거나 카메라로 바로 찍어요</small></div>
+      <div class="pp-btns"><button class="btn small" id="ph-album">🖼️ 사진함</button><button class="btn small" id="ph-cam">📷 찍기</button>${p.photo ? '<button class="btn small" id="ph-del">🗑️ 지우기</button>' : ''}</div></div>`
+    + (p.photo ? `<button class="cus ${usePh ? 'on' : ''}" data-k="photo" data-v="1"><span class="cus-av">${photoImg(p.photo, '내 사진')}</span><b>내 사진</b></button>` : '')
+    + [...AVATARS_FREE, ...AVATARS_MORE, '🐻‍❄️'].map(a => card('avatar', a, '', `<span class="cus-av">${avFace(a)}</span>`, !usePh && p.avatar === a)).join('');
   if (cusTab === 'stone') items = STONES.map(s => card('stone', s.id, s.name, `<span class="cus-stones"><i style="background:radial-gradient(circle at 35% 30%,${s.b[0]},${s.b[1]})"></i><i style="background:${s.rainbow ? 'conic-gradient(#ff595e,#ffca3a,#8ac926,#1982c4,#6a4c93,#ff595e)' : `radial-gradient(circle at 35% 30%,${s.w[0]},${s.w[1]})`}"></i></span>`, p.equip.stone === s.id)).join('');
   if (cusTab === 'board') items = BOARDS.map(b => card('board', b.id, b.name, `<span class="cus-board" style="background:${b.bg};--l:${b.line}"></span>`, p.equip.board === b.id)).join('');
   if (cusTab === 'effect') items = EFFECTS.map(e => card('effect', e.id, e.name, `<span class="cus-av">${e.chars ? e.chars.join('') : '🎊'}</span>`, p.equip.effect === e.id)).join('');
@@ -957,12 +978,25 @@ SCREENS.custom = () => {
     <div class="tabs">${tabs.map(([k, t]) => `<button class="${k === cusTab ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
     <div class="cus-grid">${items}</div></div>`;
   $('#back').onclick = () => go('home');
+  const getPhoto = async how => {
+    const url = await pickPhoto(how, modal, toast);
+    if (!url) return;
+    p.photo = url; p.showPhoto = true; p.stats.customized++;
+    const got = checkAchievements(p, null); save(); showAchievements(got); online.publishProfile(p);
+    sound.play('pop'); toast('📸 내 사진으로 바꿨어요!'); go('custom');
+  };
+  if ($('#ph-album')) {
+    $('#ph-album').onclick = () => getPhoto('album');
+    $('#ph-cam').onclick = () => getPhoto('camera');
+    if ($('#ph-del')) $('#ph-del').onclick = async () => { if (await confirmBox('내 사진을 지울까요?', '지우기', '그대로')) { delete p.photo; p.showPhoto = false; save(); online.publishProfile(p); go('custom'); } };
+  }
   app.onclick = e => {
     const t = e.target.closest('[data-tab]'); if (t) { cusTab = t.dataset.tab; go('custom'); return; }
     const c = e.target.closest('[data-k]'); if (!c) return;
     const k = c.dataset.k, v = c.dataset.v;
+    if (k === 'photo') { p.showPhoto = true; save(); online.publishProfile(p); sound.play('toggle'); go('custom'); return; }
     if (k !== 'title' && !has(p, k, v)) { toast('🔒 아직 잠겨 있어요'); return; }
-    if (k === 'avatar') p.avatar = v; else if (k === 'scene') { const i = p.favScenes.indexOf(v); if (i >= 0) p.favScenes.splice(i, 1); else { if (p.favScenes.length >= 3) p.favScenes.shift(); p.favScenes.push(v); } }
+    if (k === 'avatar') { p.avatar = v; p.showPhoto = false; } else if (k === 'scene') { const i = p.favScenes.indexOf(v); if (i >= 0) p.favScenes.splice(i, 1); else { if (p.favScenes.length >= 3) p.favScenes.shift(); p.favScenes.push(v); } }
     else p.equip[k] = v || null;
     p.stats.customized++; const got = checkAchievements(p, null); save(); showAchievements(got);
     online.publishProfile(p);
