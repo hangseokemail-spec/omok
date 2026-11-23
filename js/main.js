@@ -280,7 +280,7 @@ SCREENS.profiles = () => {
   app.innerHTML = `<div class="panel center-col"><h1 class="logo">⚫ 오목 별빛 대모험 ⚪</h1><p class="sub">누가 할까요?</p>
     <div class="profile-grid">${list.map(p => `<button class="profile-card" data-pid="${p.pid}"><span class="av-big">${avatarOf(p)}</span><b>${esc(p.name)}</b>${titleBadge(p)}${tierBadge(p.rating.step)}</button>`).join('')}
     <button class="profile-card add" data-add="1"><span class="av-big">➕</span><b>새 프로필</b><small>가족 한 명씩 만들어요</small></button>
-    <button class="profile-card add" data-login="1"><span class="av-big">🔑</span><b>아이디로 들어가기</b><small>다른 기기에서 만든 아이디</small></button></div>
+    <button class="profile-card add" data-login="1"><span class="av-big">🔑</span><b>아이디로<br>들어가기</b><small>내 아이디·비밀번호로</small></button></div>
     ${remoteOnly.length ? `<p class="sub">☁️ 다른 기기에서 하던 가족</p><div class="profile-grid">${remoteOnly.map(r => `<button class="profile-card remote" data-rpid="${esc(r.pid)}"><span class="av-big">${faceOf(r)}</span><b>${esc(r.name)}</b><small>Lv.${+r.level || 1} · 이 기기에서 이어 하기</small></button>`).join('')}</div>` : ''}
     ${S.familyCode && sync.state === 'connecting' ? '<p class="hint-text">☁️ 가족 기록을 불러오는 중…</p>' : ''}</div>`;
   app.onclick = async e => {
