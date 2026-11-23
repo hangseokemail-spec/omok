@@ -4,7 +4,7 @@ import { S, P, save, profiles, newProfile, setActive, deleteProfile, touchDay, a
   applyRating, previewDelta, exportProfile, importProfile, setFamilyCode, rollSeason, today, migrate } from './store.js';
 import { WORLDS, MISSIONS, stageInfo, stageSetup, SCENES, sceneById, STONES, BOARDS, EFFECTS, POSES, AVATARS_FREE, AVATARS_MORE, LEVEL_REWARDS,
   levelTitle, xpNeed, tierOf, stepFloor, STEP_POINTS, MAX_STEP, ACHIEVEMENTS, TIER_ANIMALS } from './data.js';
-import { rng32, BLACK, WHITE, createBoard, play } from './engine/core.js';
+import { rng32, BLACK, WHITE, createBoard, play, lineStones } from './engine/core.js';
 import { anchorPos } from './engine/levels.js';
 import { Game } from './game.js';
 import { BoardView } from './boardview.js';
@@ -84,7 +84,8 @@ function homeScene() { const p = P(); setScene(p ? pickScene(p) : 'spring', { ca
 function stageCleared(p, n) { const s = p.stages[n]; return !!(s && (s.stars > 0 || s.skipped)); }
 function stagePlayable(p, n) { return n === 1 || stageCleared(p, n - 1) || stageCleared(p, n); }
 function nextStage(p) { for (let n = 1; n <= 100; n++) if (!stageCleared(p, n)) return n; return 100; }
-function limitsFor(n) { if (n <= 20) return { undo: -1, hint: 3 }; if (n <= 50) return { undo: 3, hint: 2 }; if (n <= 80) return { undo: 1, hint: 1 }; return { undo: 0, hint: 0 }; }
+// 힌트는 한 판에 1번(81단계부터는 없음)
+function limitsFor(n) { if (n <= 20) return { undo: -1, hint: 1 }; if (n <= 50) return { undo: 3, hint: 1 }; if (n <= 80) return { undo: 1, hint: 1 }; return { undo: 0, hint: 0 }; }
 
 // ---------------- 시작
 function boot() {
@@ -495,7 +496,7 @@ function startAI(n, opt = {}) {
   if (n <= 10 && loss >= 3) anchor = Math.max(1, anchorPos(n) - 0.6); // 새싹 숲에서만 몰래 살짝 쉽게
   const players = { [hc]: { kind: 'human', name: p.name, avatar: p.avatar, photo: myPhoto(p), profile: p }, [ac]: { kind: 'ai', name: info.foe.name, avatar: info.foe.emoji, img: info.foe.img } };
   const g = new Game({ mode: 'ai', size: info.size, rocks, pre, players, stage: n, personality: info.foe.personality, anchor,
-    speed: info.speed, undoMax: L.undo, hintMax: L.hint + (opt.helper ? 2 : 0) });
+    speed: info.speed, undoMax: L.undo, hintMax: Math.max(L.hint, opt.helper ? 1 : 0) });
   startGame(g, { mode: 'ai', info, helper: opt.helper, skip: opt.skip, sceneId: info.scene || pickScene(p), warn: !S.settings.warn ? 0 : (opt.helper || n <= 20) ? 2 : n <= 40 ? 1 : 0 });
 }
 function startLocal(cfg) {
@@ -542,8 +543,9 @@ SCREENS.game = () => {
   $('#mute').onclick = () => { S.settings.bgm = S.settings.bgm > 0 ? 0 : 0.45; save(); sound.setVolumes(); $('#mute').textContent = S.settings.bgm > 0 ? '🎵' : '🔇'; };
   if ($('#undo')) $('#undo').onclick = () => { if (g.undo()) { warnAt = -1; view.setHL({}); view.draw(); refreshWarn(); } };
   if ($('#hint')) $('#hint').onclick = async () => {
-    $('#hint').disabled = true; const h = await g.hint(); if (!h) return;
-    view.setHL({ ...view.hl, hint: [h.x, h.y] }); toast('💡 ' + esc(h.reason)); sound.play('select');
+    $('#hint').disabled = true; const h = await g.hint(); if (!h || G !== g) return;
+    // 자리를 알려 주지 않고 "이걸 잘 봐!" — 빛나는 돌 줄이나 노란 네모
+    view.setHL({ ...view.hl, look: h.look }); toast(`<span class="toast-face">${guideFace('pat')}</span> 💡 ${esc(h.reason)}`, 4200); sound.play('select');
   };
   if ($('#emo')) $('#emo').onclick = emoteMenu;
   $('#resign').onclick = async () => {
@@ -592,19 +594,31 @@ function fxAtCell(x, y, text, color) {
   floatText(text, r.left + (x + 0.5) * view.cell, r.top + (y + 0.5) * view.cell - 20, color);
 }
 let warnAt = -1;
-// 위험 알림: 1~20단계는 자리까지 보여 주고, 21~40단계는 느리가 말로만 알려 주고(직접 찾기), 41단계부터는 없음
+// 위험 알림: 1~20단계는 위험한 상대 돌 줄을 빛내 주고(막을 자리는 스스로 찾기), 21~40단계는 느리가 말로만, 41단계부터는 없음
 let lastTip = '';
+function threatLines(cells, opp, min) {
+  const seen = new Set(), out = [];
+  for (const [x, y] of cells) for (const line of lineStones(G.b, x, y, opp, min).slice(0, 1)) {
+    const k = line.map(p => p.join(',')).join(';');
+    if (!seen.has(k)) { seen.add(k); out.push(line); }
+  }
+  return out;
+}
 function refreshWarn() {
   const g = G; if (!g || g.over) return;
   if (warnAt === g.b.moves.length && warnTurn === g.turn) return;
   warnAt = g.b.moves.length; warnTurn = g.turn;
-  const hl = { ...view.hl, ban: g.bans(), danger: [], warn: [] };
+  const hl = { ...view.hl, ban: g.bans(), warnLook: null };
   if (gctx.mode === 'ai' && gctx.warn && g.isHuman(g.turn)) {
-    const d = g.dangers(g.turn);
+    const d = g.dangers(g.turn), opp = 3 - g.turn;
     if (gctx.warn >= 2) {
-      hl.danger = d.danger; hl.warn = d.danger.length ? [] : d.warn;
-      if (d.danger.length) { sound.play('warn', { vol: 0.6 }); toast(`<span class="toast-face">${guideFace('wow')}</span> 위험해! 빨간 곳을 막아야 해`, 1800, 'warn'); }
-      else if (d.warn.length && lastTip !== 'w' + warnAt) { lastTip = 'w' + warnAt; toast(`<span class="toast-face">${guideFace('pat')}</span> 상대의 열린 3! 주황 동그라미 중 한 곳을 막아 봐`, 2200, 'warn'); }
+      if (d.danger.length) {
+        hl.warnLook = { lines: threatLines(d.danger, opp, 4), tone: 'theirs', strong: true };
+        sound.play('warn', { vol: 0.6 }); toast(`<span class="toast-face">${guideFace('wow')}</span> 위험해! 빨갛게 빛나는 상대 돌 4개를 잘 봐`, 2200, 'warn');
+      } else if (d.warn.length) {
+        hl.warnLook = { lines: threatLines(d.warn, opp, 3), tone: 'theirs' };
+        if (lastTip !== 'w' + warnAt) { lastTip = 'w' + warnAt; toast(`<span class="toast-face">${guideFace('pat')}</span> 빛나는 상대 돌 3개를 잘 봐! 양쪽이 열려 있어`, 2400, 'warn'); }
+      }
     } else if (d.danger.length) { sound.play('warn', { vol: 0.5 }); toast(`<span class="toast-face">${guideFace('wow')}</span> 상대가 4개를 만들었어! 어디를 막아야 할지 찾아봐`, 2400, 'warn'); }
     else if (d.warn.length) toast(`<span class="toast-face">${guideFace('pat')}</span> 상대의 열린 3이 보여. 그냥 두면 큰일 나!`, 2400, 'warn');
   }

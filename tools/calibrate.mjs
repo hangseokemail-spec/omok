@@ -10,6 +10,7 @@ const base = { personality: PERSONALITIES.balanced, nodes: 0, vcf: 0, vcfDef: 0,
 export const KIDS = {
   K1: { ...base, name: '처음 배우는 아이', method: 'eval1', mistake: 0.35, pBlock4: 0.75, pBlock3: 0.15, pFinish: 0.9, tau: 1.4, beta: 0.6 },
   K2: { ...base, name: '조금 하는 아이', method: 'eval1', mistake: 0.15, pBlock4: 0.97, pBlock3: 0.55, tau: 0.8, beta: 0.85 },
+  KR: { ...base, name: '규칙을 아는 아이', method: 'eval1', mistake: 0.2, pBlock4: 0.98, pBlock3: 0.9, pFork: 0.2, tau: 0.9, beta: 0.85 },
   K3: { ...base, name: '잘하는 아이', method: 'search', mistake: 0.08, pBlock4: 1, pBlock3: 0.9, tau: 0.4, beta: 0.95, depth: 2, vcf: 3, nodes: 2000, time: 400, safeMistake: true, mistakeK: 6 },
   K4: { ...base, name: '잘하는 어른', method: 'search', mistake: 0.03, pBlock4: 1, pBlock3: 1, tau: 0, beta: 1, depth: 4, vcf: 8, vcfDef: 6, nodes: 8000, time: 600, safeMistake: true, mistakeK: 6 },
 };
@@ -37,7 +38,7 @@ if (isMainThread) {
   const N = +(process.argv[2] || 16);
   const stages = (process.argv[3] || '1,5,10,15,20,30,40,50,60,70,80,90,100').split(',').map(Number);
   const kids = (process.argv[4] || 'K1,K2,K3,K4').split(',');
-  const want = process.env.ANCHOR === '1' ? { K1: [1, 30], K2: [1, 30], K3: [1, 30], K4: [1, 30] } : { K1: [1, 40], K2: [1, 70], K3: [10, 100], K4: [40, 100] };
+  const want = process.env.ANCHOR === '1' ? { K1: [1, 30], KR: [1, 30], K2: [1, 30], K3: [1, 30], K4: [1, 30] } : { K1: [1, 40], KR: [1, 70], K2: [1, 70], K3: [10, 100], K4: [40, 100] };
   const jobs = [];
   for (const k of kids) for (const st of stages) if (st >= want[k][0] && st <= want[k][1]) for (let i = 0; i < N; i++) jobs.push([k, st, i + 1]);
   const res = {}; let done = 0; const t0 = Date.now();

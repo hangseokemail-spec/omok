@@ -149,12 +149,36 @@ t('강한 AI는 상대 4를 막고, 자기 5를 완성한다', () => {
   assert.ok(m.why === 'win', 'take win');
 });
 
+t('1단계부터 기본기: 5목 완성, 4 막기, 연속 열린 3 막기', () => {
+  for (const stage of [1, 2, 5, 11]) for (let seed = 1; seed <= 60; seed++) {
+    const P = paramsForStage(stage, 'balanced', ((seed * 37) % 100) / 100);
+    // 상대(흑) 4 → 막기
+    const b = createBoard(15);
+    put(b, [[3, 3], [4, 3], [5, 3], [6, 3]], BLACK); put(b, [[3, 4], [4, 5], [9, 9]], WHITE);
+    let m = chooseMove(b, WHITE, P, seed);
+    assert.ok((m.x === 2 && m.y === 3) || (m.x === 7 && m.y === 3), `stage ${stage} block four ` + JSON.stringify(m));
+    // 상대 연속 열린 3 → 양끝 중 하나로 막기
+    const b2 = createBoard(15);
+    put(b2, [[5, 7], [6, 7], [7, 7]], BLACK); put(b2, [[6, 9], [9, 11]], WHITE);
+    m = chooseMove(b2, WHITE, P, seed);
+    assert.ok(m.y === 7 && (m.x === 4 || m.x === 8), `stage ${stage} block open three ` + JSON.stringify(m));
+    // 내 4 → 5목 완성
+    const b3 = createBoard(15);
+    put(b3, [[3, 3], [4, 3], [5, 3], [6, 3]], WHITE); put(b3, [[7, 9], [8, 9], [9, 10]], BLACK);
+    m = chooseMove(b3, WHITE, P, seed);
+    assert.equal(m.why, 'win');
+  }
+});
+
 t('힌트와 복기', () => {
   const b = createBoard(15);
   put(b, [[3, 3], [4, 3], [5, 3], [6, 3]], WHITE);
   play(b, 7, 7, BLACK);
   const h = hint(b, BLACK);
-  assert.ok(h.reason.includes('막'), h.reason);
+  assert.ok(h.why.includes('막'), h.why);
+  // 힌트는 자리 대신 '잘 봐' 할 돌 줄을 준다(백 4개)
+  assert.equal(h.look.tone, 'theirs'); assert.equal(h.look.lines[0].length, 4);
+  assert.ok(!h.look.lines[0].some(([x, y]) => (x === 2 || x === 7) && y === 3), '빈 자리는 표시하지 않음');
   // 복기: 흑이 백의 열린 셋을 안 막고 엉뚱한 곳에 둠
   const moves = [[7, 7, 1], [5, 5, 2], [8, 8, 1], [6, 5, 2], [9, 9, 1], [7, 5, 2], [0, 14, 1], [8, 5, 2], [14, 0, 1], [9, 5, 2]];
   const r = review(moves, 15, [], BLACK, createBoard);

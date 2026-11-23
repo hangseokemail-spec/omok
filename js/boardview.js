@@ -68,11 +68,38 @@ export class BoardView {
   drop(x, y, ms = 170, big = 1.35) { this.anims.push({ x, y, t0: performance.now(), ms, big }); this.kick(); }
   setWin(line, t0 = performance.now()) { this.win = { line, t0 }; this.kick(); }
   setHL(h) { this.hl = h || {}; this.kick(); }
+  lookRGB(L) { return L.tone === 'mine' ? '255,196,0' : L.strong ? '255,45,70' : '255,120,30'; }
+  lookUnder(L, pulse) {
+    const g = this.cx, c = this.cell;
+    if (L.area) {
+      const [x0, y0, x1, y1] = L.area, pad = c * 0.1;
+      g.save(); g.fillStyle = `rgba(255,225,90,${0.14 + 0.12 * pulse})`; g.strokeStyle = `rgba(255,185,0,${0.65 + 0.35 * pulse})`;
+      g.lineWidth = Math.max(2, c * 0.09); g.setLineDash([c * 0.28, c * 0.18]);
+      g.beginPath();
+      const X = x0 * c + pad, Y = y0 * c + pad, W = (x1 - x0 + 1) * c - pad * 2, H = (y1 - y0 + 1) * c - pad * 2;
+      if (g.roundRect) g.roundRect(X, Y, W, H, c * 0.4); else g.rect(X, Y, W, H);
+      g.fill(); g.stroke(); g.restore();
+    }
+    const rgb = this.lookRGB(L);
+    for (const line of L.lines || []) {
+      if (!line.length) continue;
+      const a = line[0], z = line[line.length - 1];
+      g.save(); g.lineCap = 'round'; g.shadowColor = `rgb(${rgb})`; g.shadowBlur = c * 0.5;
+      g.strokeStyle = `rgba(${rgb},${0.22 + 0.2 * pulse})`; g.lineWidth = c * 0.98;
+      g.beginPath(); g.moveTo(this.pos(a[0]), this.pos(a[1])); g.lineTo(this.pos(z[0]) + 0.01, this.pos(z[1])); g.stroke(); g.restore();
+    }
+  }
+  lookOver(L, pulse) {
+    const g = this.cx, rgb = this.lookRGB(L);
+    g.save(); g.shadowColor = `rgb(${rgb})`; g.shadowBlur = this.cell * 0.35;
+    for (const line of L.lines || []) for (const [x, y] of line) this.ring(x, y, `rgba(${rgb},${0.7 + 0.3 * pulse})`, 0.53, 3.5);
+    g.restore();
+  }
   kick() { if (!this.raf) this.raf = requestAnimationFrame(t => this.frame(t)); }
   frame(t) {
     this.raf = 0;
     this.draw(t);
-    const busy = this.anims.some(a => t - a.t0 < a.ms) || (this.win && t - this.win.t0 < 4000) || (this.hl.danger?.length || this.hl.warn?.length || this.hl.hint || this.hl.best);
+    const busy = this.anims.some(a => t - a.t0 < a.ms) || (this.win && t - this.win.t0 < 4000) || (this.hl.danger?.length || this.hl.warn?.length || this.hl.hint || this.hl.best || this.hl.look || this.hl.warnLook);
     this.anims = this.anims.filter(a => t - a.t0 < a.ms);
     if (busy) this.kick();
   }
@@ -96,6 +123,8 @@ export class BoardView {
     const pulse = 0.5 + 0.5 * Math.sin(t / 180);
     for (const [x, y] of this.hl.warn || []) this.ring(x, y, `rgba(255,170,0,${0.35 + 0.5 * pulse})`, 0.42, 3);
     for (const [x, y] of this.hl.danger || []) { this.disc(x, y, `rgba(255,40,60,${0.18 + 0.25 * pulse})`, 0.46); this.ring(x, y, `rgba(255,40,60,${0.6 + 0.4 * pulse})`, 0.44, 3); }
+    // '이걸 잘 봐!' (힌트·위험 알림): 돌 아래에 빛나는 띠·네모
+    for (const L of [this.hl.warnLook, this.hl.look]) if (L) this.lookUnder(L, pulse);
     // 쌍삼(3-3) 금수 자리: ✕
     for (const [x, y] of this.hl.ban || []) this.cross(x, y, 'rgba(120,60,200,0.75)', 0.24);
     // 돌
@@ -114,6 +143,7 @@ export class BoardView {
       const k = num.get(x + ',' + y);
       if (k) { g.fillStyle = v === BLACK ? '#fff' : '#222'; g.font = `bold ${c * 0.36}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(k, this.pos(x), this.pos(y) + 1); }
     }
+    for (const L of [this.hl.warnLook, this.hl.look]) if (L) this.lookOver(L, pulse);
     // 마지막 수
     const lm = moves[moves.length - 1];
     if (lm && !this.win && !this.showNumbers) { g.fillStyle = '#ff3b5c'; g.beginPath(); g.arc(this.pos(lm[0]), this.pos(lm[1]), c * 0.11, 0, 6.283); g.fill(); }

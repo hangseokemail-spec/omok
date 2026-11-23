@@ -241,3 +241,23 @@ export function rng32(seed) {
   let a = seed >>> 0 || 1;
   return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
+
+// (x,y)에 c를 놓는다고 할 때 그 자리를 지나는 줄마다 c 돌들을 모은다(5칸 창 안, 상대 돌·바위 없이).
+// 힌트·위험 알림에서 '이 줄을 잘 봐!'로 돌만 빛내는 데 쓴다. 빈 칸(x,y)은 넣지 않는다.
+export function lineStones(b, x, y, c, minCount = 2) {
+  const out = [];
+  for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+    let best = null;
+    for (let s = -4; s <= 0; s++) {
+      const st = []; let ok = true;
+      for (let k = 0; k < 5; k++) {
+        const px = x + dx * (s + k), py = y + dy * (s + k), v = at(b, px, py);
+        if (v === ROCK || v === 3 - c) { ok = false; break; }
+        if (v === c) st.push([px, py]);
+      }
+      if (ok && (!best || st.length > best.length)) best = st;
+    }
+    if (best && best.length >= minCount) out.push(best);
+  }
+  return out.sort((p, q) => q.length - p.length);
+}
