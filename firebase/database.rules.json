@@ -1,0 +1,57 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "fam": {
+      "$fam": {
+        ".read": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/)",
+        "profiles": {
+          "$pid": {
+            ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && $pid.matches(/^[a-z0-9]{6,24}$/)",
+            ".validate": "newData.hasChildren(['d', 'upd']) && newData.child('d').isString() && newData.child('d').val().length < 400000 && newData.child('upd').isNumber()"
+          }
+        },
+        "games": {
+          "$pid": {
+            ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && !newData.exists()",
+            "$k": {
+              ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && !data.exists()",
+              ".validate": "newData.hasChildren(['t', 'mode', 'res']) && newData.child('t').isNumber()",
+              "mv": { ".validate": "newData.isString() && newData.val().length < 2000" }
+            }
+          }
+        },
+        "card": {
+          "$pid": {
+            ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/)",
+            ".validate": "newData.hasChildren(['name', 'ts']) && newData.child('name').isString() && newData.child('name').val().length <= 16",
+            "photo": { ".validate": "newData.isString() && newData.val().length < 120000" }
+          }
+        },
+        "on": {
+          "$pid": {
+            ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/)",
+            ".validate": "newData.hasChildren(['s', 'ts'])"
+          }
+        },
+        "in": {
+          "$pid": {
+            "$k": {
+              ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/)",
+              ".validate": "newData.hasChildren(['t', 'ts'])"
+            }
+          }
+        },
+        "g": {
+          "$gid": {
+            ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && !newData.exists()",
+            "$k": {
+              ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && !data.exists()",
+              ".validate": "newData.hasChildren(['t', 'by', 'ts'])"
+            }
+          }
+        }
+      }
+    }
+  }
+}

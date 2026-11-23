@@ -18,6 +18,6 @@
   (@fontsource/jua 패키지의 웹폰트 파일)
 
 ## 프로그램
-- MQTT.js (MIT) — `vendor/mqtt.min.js`, `vendor/mqtt-LICENSE.md`
+- Firebase JS SDK 13 (Apache License 2.0) — `vendor/firebase.js` (앱·인증·실시간 데이터베이스만 묶음), https://github.com/firebase/firebase-js-sdk
 
 음원은 웹용으로 mp3 변환(용량 축소)만 했습니다.

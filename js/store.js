@@ -18,7 +18,12 @@ function load() {
   for (const p of Object.values(s.profiles)) migrate(p);
   return s;
 }
-export function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { console.warn('save failed', e); } }
+const saveHooks = [];
+export const onSave = fn => saveHooks.push(fn);
+export function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { console.warn('save failed', e); }
+  for (const f of saveHooks) try { f(); } catch (e) { console.error(e); }
+}
 
 function emptyStats() {
   return { games: 0, wins: 0, losses: 0, draws: 0, aiGames: 0, aiWins: 0, localGames: 0, onlineGames: 0, onlineWins: 0, friendlyGames: 0,
@@ -26,7 +31,7 @@ function emptyStats() {
     finishStreak: 0, winStreak: 0, lossStreak: 0, pvpStreak: 0, reviews: 0, replays: 0, praiseSent: 0, rests: 0,
     invitesSent: 0, invitesAccepted: 0, customized: 0, bounceBack: 0, sizes: {}, scenes: [], opponents: [] };
 }
-function migrate(p) {
+export function migrate(p) {
   p.stats = { ...emptyStats(), ...p.stats };
   p.unlocked = p.unlocked || {};
   for (const k of ['avatar', 'stone', 'board', 'effect', 'pose', 'scene', 'title']) p.unlocked[k] = p.unlocked[k] || [];

@@ -4,7 +4,7 @@ import { S, P, save, profiles, newProfile, setActive, deleteProfile, touchDay, a
   applyRating, previewDelta, exportProfile, importProfile, setFamilyCode, rollSeason, today } from './store.js';
 import { WORLDS, MISSIONS, stageInfo, stageSetup, SCENES, sceneById, STONES, BOARDS, EFFECTS, POSES, AVATARS_FREE, AVATARS_MORE, LEVEL_REWARDS,
   levelTitle, xpNeed, tierOf, stepFloor, STEP_POINTS, MAX_STEP, ACHIEVEMENTS, TIER_ANIMALS } from './data.js';
-import { rng32, BLACK, WHITE } from './engine/core.js';
+import { rng32, BLACK, WHITE, createBoard, play } from './engine/core.js';
 import { anchorPos } from './engine/levels.js';
 import { Game } from './game.js';
 import { BoardView } from './boardview.js';
@@ -15,6 +15,7 @@ import { initFx, burst, shower, shake, stamp, floatText } from './fx.js';
 import { online } from './online.js';
 import { ART } from './art.js';
 import { pickPhoto, isPhoto } from './photo.js';
+import { sync, startSync, stopSync, logGame, loadGames, adoptRemote, deleteRemote } from './sync.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -98,12 +99,17 @@ function boot() {
   online.on('invite', onInvite);
   online.on('start', g => onOnlineStart(g));
   online.on('cancel', () => { if (inviteModal) { inviteModal.close('gone'); toast('신청이 취소됐어요'); } });
+  // 파이어베이스 기록 맞추기
+  let remoteT = null;
+  sync.on('remote', () => { if (cur === 'profiles') { clearTimeout(remoteT); remoteT = setTimeout(() => { if (cur === 'profiles') go('profiles'); }, 300); } });
+  sync.on('pulled', pid => { if (pid === S.active && ['home', 'settings', 'custom', 'achievements'].includes(cur)) { toast('☁️ 다른 기기에서 한 기록을 받아왔어요'); go(cur); } });
   homeScene();
   const p = P();
-  if (!p) go(profiles().length ? 'profiles' : 'create');
+  if (S.familyCode) startSync();
+  if (!p) go(profiles().length || S.familyCode ? 'profiles' : 'create');
   else { touchDay(p); save(); connectOnline(); go('home'); }
 }
-function connectOnline() { const p = P(); if (p && S.familyCode) online.connect(S.familyCode, p); }
+function connectOnline() { if (S.familyCode) startSync(); const p = P(); if (p && S.familyCode) online.connect(S.familyCode, p); }
 
 function showChangelog() {
   const items = CHANGELOG.map(c => `<h3>v${c.v} <small>${c.date}</small></h3><ul>${c.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>`).join('');
@@ -117,10 +123,20 @@ const SCREENS = {};
 SCREENS.profiles = () => {
   sound.bgm('title');
   const list = profiles();
+  const remoteOnly = Object.values(sync.remote).filter(r => !S.profiles[r.pid]).sort((a, b) => a.name.localeCompare(b.name));
   app.innerHTML = `<div class="panel center-col"><h1 class="logo">⚫ 오목 별빛 대모험 ⚪</h1><p class="sub">누가 할까요?</p>
     <div class="profile-grid">${list.map(p => `<button class="profile-card" data-pid="${p.pid}"><span class="av-big">${avatarOf(p)}</span><b>${esc(p.name)}</b>${titleBadge(p)}${tierBadge(p.rating.step)}</button>`).join('')}
-    <button class="profile-card add" data-add="1"><span class="av-big">➕</span><b>새 프로필</b><small>가족 한 명씩 만들어요</small></button></div></div>`;
-  app.onclick = e => {
+    <button class="profile-card add" data-add="1"><span class="av-big">➕</span><b>새 프로필</b><small>가족 한 명씩 만들어요</small></button></div>
+    ${remoteOnly.length ? `<p class="sub">☁️ 다른 기기에서 하던 가족</p><div class="profile-grid">${remoteOnly.map(r => `<button class="profile-card remote" data-rpid="${esc(r.pid)}"><span class="av-big">${faceOf(r)}</span><b>${esc(r.name)}</b><small>Lv.${+r.level || 1} · 이 기기에서 이어 하기</small></button>`).join('')}</div>` : ''}
+    ${S.familyCode && sync.state === 'connecting' ? '<p class="hint-text">☁️ 가족 기록을 불러오는 중…</p>' : ''}</div>`;
+  app.onclick = async e => {
+    const rc = e.target.closest('[data-rpid]');
+    if (rc) {
+      const r = sync.remote[rc.dataset.rpid]; if (!r) return;
+      if (!(await confirmBox(`<b>${esc(r.name)}</b>의 기록을 이 기기로 가져와서 이어 할까요?<br><small>레벨·별·업적이 그대로 이어져요.</small>`, '가져오기', '취소'))) return;
+      const np = adoptRemote(r.pid); if (!np) return;
+      setActive(np.pid); touchDay(np); save(); connectOnline(); toast(`${esc(np.name)}의 기록을 가져왔어요!`); go('home'); return;
+    }
     const c = e.target.closest('[data-pid]');
     if (c) { setActive(c.dataset.pid); touchDay(P()); save(); connectOnline(); go('home'); }
     if (e.target.closest('[data-add]')) go('create');
@@ -185,12 +201,14 @@ SCREENS.home = () => {
       <button class="menu-btn m-ach" id="ach"><span>🏆</span><b>업적</b><small>${achN} / ${ACHIEVEMENTS.length}</small></button>
       <button class="menu-btn m-cus" id="cus"><span>🎨</span><b>꾸미기</b><small>캐릭터·돌·바둑판</small></button>
       <button class="menu-btn m-set" id="set"><span>⚙️</span><b>설정</b><small>소리·가족 코드</small></button>
-    </div></div>`;
+    </div>
+    <button class="btn rec-btn" id="rec">📊 기록 보기 <small>${S.familyCode ? '판마다 가족 기록에 저장돼요' : '이 기기의 기록'}</small></button></div>`;
   $('#swap').onclick = () => go('profiles');
   $('#adv').onclick = () => go('map');
   $('#two').onclick = () => go('local');
   $('#on').onclick = () => go('lobby');
   $('#ach').onclick = () => go('achievements');
+  $('#rec').onclick = () => go('records', S.active);
   $('#cus').onclick = () => go('custom');
   $('#set').onclick = () => go('settings');
   if ($('#box')) $('#box').onclick = () => openBox();
@@ -288,6 +306,7 @@ function startLocal(cfg) {
 
 function startGame(g, ctx) {
   G?.destroy();
+  g.t0 = Date.now();
   G = g; gctx = ctx; go('game');
 }
 SCREENS.game = () => {
@@ -604,8 +623,38 @@ function processResult(g, ctx, outcome, r) {
     if (outcome === 'lose') res.cheer = gap > 0 ? `고수에게 졌지만 점수는 조금만 줄었어. 다음엔 이겨서 크게 받자!` : cheerFor(gs);
     online.publishProfile(p);
   }
+  try { recordGame(g, ctx, outcome, r, res); } catch (e) { console.error('기록 실패', e); }
   save();
   return res;
+}
+
+// ---------------- 한 판 기록(파이어베이스)
+function syncLine() {
+  if (!S.familyCode) return '☁️ 가족 코드를 넣으면 기록이 파이어베이스에 저장돼요';
+  const st = { on: '<span class="dot on"></span>기록 저장 중', connecting: '<span class="dot"></span>연결 중…', offline: '<span class="dot"></span>인터넷이 끊겨서 이 기기에 모아 두는 중', error: '<span class="dot"></span>연결 실패 (잠시 뒤 다시 시도)', off: '<span class="dot"></span>꺼짐' }[sync.state] || '';
+  const last = sync.lastOk ? ` · 마지막 저장 ${new Date(sync.lastOk).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}` : '';
+  const wait = (S.outbox || []).length ? ` · 올릴 기록 ${S.outbox.length}판` : '';
+  return st + last + wait;
+}
+const b36 = n => n.toString(36);
+const moveStr = g => g.b.moves.map(([x, y, c]) => b36(x) + b36(y) + c).join('');
+const rockStr = rocks => (rocks || []).map(([x, y]) => b36(x) + b36(y)).join('');
+const clean = o => JSON.parse(JSON.stringify(o));
+function recordGame(g, ctx, outcome, r, res) {
+  const base = { mode: ctx.mode, why: r.reason || '', size: g.size, mv: moveStr(g).slice(0, 1900), rk: rockStr(g.rocks), dur: Math.round((Date.now() - (g.t0 || Date.now())) / 1000) };
+  if (ctx.mode === 'ai') {
+    const info = ctx.info;
+    logGame(P(), clean({ ...base, res: outcome, col: humanColor(), st: info.n, boss: !!info.boss, stars: res.stars || 0, opp: info.foe.name, oav: info.foe.emoji, xp: res.xp?.gained || 0, help: !!ctx.helper }));
+  } else if (ctx.mode === 'local') {
+    for (const o of res.others) {
+      if (!o.pp) continue;
+      const c = [1, 2].find(k => g.players[k].profile === o.pp), opp = g.players[3 - (c || 1)];
+      logGame(o.pp, clean({ ...base, res: o.oc, col: c || 1, opp: opp.name, oav: opp.avatar, opid: opp.profile?.pid || '', rank: !!ctx.cfg.ranked, dr: o.rt?.delta ?? null, xp: o.xp?.gained || 0 }));
+    }
+  } else if (ctx.mode === 'online') {
+    const og = ctx.og, opp = og.players[og.oppPid] || {};
+    logGame(P(), clean({ ...base, res: outcome, col: og.myColor, opp: opp.name || '친구', oav: opp.avatar || '', opid: og.oppPid, rank: og.mode === 'rank', dr: res.rating?.delta ?? null, xp: res.xp?.gained || 0 }));
+  }
 }
 
 function showResult(g, ctx, outcome, sm, winnerName) {
@@ -826,7 +875,7 @@ SCREENS.lobby = () => {
   };
   app.innerHTML = `<div class="panel lobby"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>🌐 가족 대전실</h2><button class="btn-icon" id="share" title="링크 공유">🔗</button></div>
     <div id="lob"></div>
-    <p class="hint-text">온라인 대전은 무료 공개 중계 서버로 연결돼요. 가족 코드를 아는 사람만 서로 보여요.</p></div>`;
+    <p class="hint-text">온라인 대전은 구글 파이어베이스로 연결돼요. 가족 코드를 아는 사람만 서로 보여요.</p></div>`;
   $('#back').onclick = () => go('home');
   $('#share').onclick = shareLink;
   app.addEventListener('click', e => { const b = e.target.closest('[data-ch]'); if (b) challenge(b.dataset.ch); });
@@ -1004,6 +1053,67 @@ SCREENS.custom = () => {
   };
 };
 
+// ---------------- 기록 보기 (아이별 대국 기록·승률·날짜별 판 수)
+SCREENS.records = async (pid) => {
+  homeScene();
+  // 이 기기 프로필 + 파이어베이스에만 있는 가족 프로필
+  const people = new Map();
+  for (const p of profiles()) people.set(p.pid, { pid: p.pid, name: p.name, avatar: p.avatar, photo: myPhoto(p), p });
+  for (const r of Object.values(sync.remote)) if (!people.has(r.pid)) { let p = null; try { p = JSON.parse(r.data); } catch (e) {} if (p) people.set(r.pid, { pid: r.pid, name: r.name, avatar: r.avatar, photo: r.photo, p, remote: true }); }
+  if (!people.size) return go('home');
+  if (!people.has(pid)) pid = people.keys().next().value;
+  const who = people.get(pid), p = who.p, st = p.stats || {}, rt = p.rating || {};
+  const games = st.games || 0, wins = st.wins || 0, losses = st.losses || 0, draws = st.draws || 0;
+  const rate = games ? Math.round(wins / games * 100) : 0;
+  let stars = 0, top = 0; for (const [n, v] of Object.entries(p.stages || {})) { stars += v.stars || 0; if (v.stars > 0 || v.wins) top = Math.max(top, +n); }
+  const achN = Object.keys(p.achievements || {}).length;
+  app.innerHTML = `<div class="panel records"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>📊 기록 보기</h2><span></span></div>
+    <div class="who-tabs">${[...people.values()].map(x => `<button class="${x.pid === pid ? 'on' : ''}" data-who="${esc(x.pid)}"><span class="wt-av">${faceOf(x)}</span>${esc(x.name)}${x.remote ? ' ☁️' : ''}</button>`).join('')}</div>
+    <div class="rec-sum glass">
+      <div class="rs-head"><span class="av-big">${faceOf(who)}</span><div><b>${esc(p.name)}</b> ${titleBadge(migrateView(p))}<div>${tierBadge(rt.step || 0, rt.r || 1000)}</div></div></div>
+      <div class="rs-grid">
+        <div><b>${games}</b><small>전체 판</small></div><div><b>${wins}</b><small>이김</small></div><div><b>${losses}</b><small>짐</small></div><div><b>${rate}%</b><small>승률</small></div>
+        <div><b>${top}</b><small>모험 단계</small></div><div><b>⭐${stars}</b><small>모은 별</small></div><div><b>${achN}</b><small>업적</small></div><div><b>${(p.days || []).length}</b><small>출석 도장</small></div>
+      </div>
+      <div class="rs-split"><span>🗺️ 모험 ${st.aiGames || 0}판 (${st.aiWins || 0}승)</span><span>👫 둘이 ${st.localGames || 0}판</span><span>🌐 온라인 ${st.onlineGames || 0}판 (${st.onlineWins || 0}승)</span>${draws ? `<span>🤝 비김 ${draws}</span>` : ''}</div>
+    </div>
+    <h3>📅 최근 2주 동안 둔 판</h3><div class="rec-days" id="rdays"><p class="hint-text">불러오는 중…</p></div>
+    <h3>📜 최근 대국 <small id="rcount"></small></h3><div class="rec-list" id="rlist"><p class="hint-text">${S.familyCode ? '☁️ 가족 기록을 불러오는 중…' : '가족 코드를 넣으면 판마다 기록이 저장돼요.'}</p></div>
+  </div>`;
+  $('#back').onclick = () => go('home');
+  app.onclick = e => { const t = e.target.closest('[data-who]'); if (t) go('records', t.dataset.who); };
+  if (!S.familyCode) { $('#rdays').innerHTML = ''; return; }
+  let list = [];
+  try { list = await Promise.race([loadGames(pid), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 12000))]); }
+  catch (e) { if (cur === 'records') $('#rlist').innerHTML = '<p class="hint-text">기록을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.</p>'; return; }
+  if (cur !== 'records' || !$('#rlist')) return;
+  // 날짜별 판 수(14일)
+  const day = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+  const days = []; for (let k = 13; k >= 0; k--) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - k); days.push({ t: +d, n: 0, w: 0 }); }
+  for (const g of list) { const d = days.find((x, i) => g.t >= x.t && (i === 13 || g.t < days[i + 1].t)); if (d) { d.n++; if (g.res === 'win') d.w++; } }
+  const mx = Math.max(1, ...days.map(d => d.n));
+  $('#rdays').innerHTML = days.map(d => `<div class="rd"><i style="height:${Math.round(d.n / mx * 70)}px"><em style="height:${d.n ? Math.round(d.w / d.n * 100) : 0}%"></em></i><b>${d.n || ''}</b><small>${new Date(d.t).getDate() === 1 || d === days[0] ? day(d.t) : new Date(d.t).getDate()}</small></div>`).join('')
+    + `<p class="rd-legend"><span class="lg-all"></span>둔 판 <span class="lg-win"></span>이긴 판</p>`;
+  $('#rcount').textContent = list.length ? `(${list.length}판)` : '';
+  const modeTxt = g => g.mode === 'ai' ? `🗺️ 모험 ${g.st}단계${g.boss ? ' 👑' : ''}` : g.mode === 'local' ? '👫 둘이 하기' : `🌐 온라인${g.rank ? ' 점수전' : ' 친선'}`;
+  const resTxt = { win: '<span class="rr win">이김</span>', lose: '<span class="rr lose">짐</span>', draw: '<span class="rr draw">비김</span>' };
+  const when = t => new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  $('#rlist').innerHTML = list.length ? list.slice(0, 100).map((g, i) => `<button class="rec-row" data-gi="${i}">
+      <span class="rr-when">${when(g.t)}${g.pending ? ' ⏳' : ''}</span><span class="rr-mode">${modeTxt(g)}</span>
+      <span class="rr-opp">vs ${esc(g.oav || '')} ${esc(g.opp || '')}</span>${resTxt[g.res] || ''}
+      <span class="rr-more">${g.stars ? '⭐'.repeat(g.stars) + ' ' : ''}${g.mv ? Math.floor(g.mv.length / 3) + '수' : ''}${g.dr ? ` · 점수 ${g.dr > 0 ? '+' : ''}${g.dr}` : ''}${g.xp ? ` · +${g.xp}xp` : ''}${g.why === 'resign' ? ' · 기권' : g.why === 'timeout' ? ' · 시간' : g.why === 'disconnect' ? ' · 연결 끊김' : ''}</span></button>`).join('')
+    : '<p class="hint-text">아직 저장된 대국이 없어요. 한 판 두면 여기에 쌓여요!</p>';
+  $('#rlist').onclick = e => {
+    const r = e.target.closest('[data-gi]'); if (!r) return;
+    const g = list[+r.dataset.gi]; if (!g?.mv) { toast('이 판은 수순이 없어요'); return; }
+    const rocks = []; for (let k = 0; k + 1 < (g.rk || '').length; k += 2) rocks.push([parseInt(g.rk[k], 36), parseInt(g.rk[k + 1], 36)]);
+    const b = createBoard(g.size || 15, rocks);
+    for (let k = 0; k + 2 < g.mv.length + 1; k += 3) { const x = parseInt(g.mv[k], 36), y = parseInt(g.mv[k + 1], 36), c = +g.mv[k + 2]; if (c === 1 || c === 2) play(b, x, y, c); }
+    replayView({ b, size: g.size || 15, rocks }, null);
+  };
+};
+const migrateView = p => ({ level: p.level || 1, equip: p.equip || {} });
+
 // ---------------- 설정
 SCREENS.settings = () => {
   const p = P(), st = S.settings; homeScene();
@@ -1015,7 +1125,8 @@ SCREENS.settings = () => {
     <label class="check"><input type="checkbox" id="s-warn" ${st.warn ? 'checked' : ''}> ⚠️ 위험 경고 (모험 1~50단계에서 막아야 할 곳 표시)</label>
     <label class="check"><input type="checkbox" id="s-sad" ${st.sadFx ? 'checked' : ''}> 🌧️ 졌을 때 슬픈 연출</label>
     <label class="check"><input type="checkbox" id="s-rm" ${st.reduceMotion ? 'checked' : ''}> 🐌 움직임 줄이기</label>
-    <h3>🌐 가족 대전</h3>
+    <h3>🌐 가족 대전 · ☁️ 기록 저장</h3>
+    <p class="sync-line">${syncLine()}</p>
     <label class="field">가족 코드<div class="row"><input id="s-fc" value="${esc(S.familyCode || '')}" placeholder="없음"><button class="btn" id="s-fc-ok">저장</button></div></label>
     ${S.familyCode ? '<button class="btn" id="s-share">🔗 가족에게 보낼 링크</button>' : ''}
     <h3>👤 프로필 (${esc(p.name)})</h3>
@@ -1023,7 +1134,7 @@ SCREENS.settings = () => {
     <div class="row wrap"><button class="btn" id="s-exp">📤 다른 기기로 옮기기</button><button class="btn" id="s-imp">📥 가져오기</button><button class="btn danger" id="s-del">🗑️ 이 프로필 지우기</button></div>
     <h3>ℹ️ 정보</h3>
     <div class="row wrap"><button class="btn" id="s-log">📜 업데이트 내역</button><button class="btn" id="s-cred">🎼 만든 사람들</button></div>
-    <p class="hint-text">버전 v${VERSION} (${BUILD_DATE}) · 기기 저장 · 광고·결제 없음</p></div>`;
+    <p class="hint-text">버전 v${VERSION} (${BUILD_DATE}) · 이 기기와 파이어베이스에 저장 · 광고·결제 없음</p></div>`;
   $('#back').onclick = () => go('home');
   $('#s-bgm').oninput = e => { st.bgm = +e.target.value; sound.setVolumes(); save(); };
   $('#s-sfx').oninput = e => { st.sfx = +e.target.value; sound.setVolumes(); save(); };
@@ -1033,7 +1144,8 @@ SCREENS.settings = () => {
   $('#s-warn').onchange = e => { st.warn = e.target.checked; save(); };
   $('#s-sad').onchange = e => { st.sadFx = e.target.checked; save(); };
   $('#s-rm').onchange = e => { st.reduceMotion = e.target.checked; save(); homeScene(); };
-  $('#s-fc-ok').onclick = () => { const v = $('#s-fc').value.trim(); setFamilyCode(v || null); online.disconnect(); if (v) connectOnline(); toast('저장했어요'); go('settings'); };
+  $('#s-fc-ok').onclick = () => { const v = $('#s-fc').value.trim(); setFamilyCode(v || null); online.disconnect(); stopSync(); if (v) connectOnline(); toast('저장했어요'); go('settings'); };
+  const offSync = sync.on('state', () => { const el = $('.sync-line'); if (el) el.innerHTML = syncLine(); }); cleanups.push(offSync);
   if ($('#s-share')) $('#s-share').onclick = shareLink;
   $('#s-nm-ok').onclick = () => { const v = $('#s-nm').value.trim(); if (!v) return; p.name = v.slice(0, 8); save(); online.publishProfile(p); toast('이름을 바꿨어요'); };
   $('#s-exp').onclick = async () => {
@@ -1045,17 +1157,25 @@ SCREENS.settings = () => {
     const m = modal(`<h2>📥 가져오기</h2><textarea class="copy" id="ic" placeholder="OMOK1:로 시작하는 글자를 붙여 넣어요"></textarea><div class="row"><button class="btn" data-v="no">취소</button><button class="btn primary" id="iok">가져오기</button></div>`);
     $('#iok', m.el).onclick = () => { try { const np = importProfile($('#ic', m.el).value); m.close(); toast(`${esc(np.name)} 프로필을 가져왔어요!`); connectOnline(); go('home'); } catch (e) { toast('글자가 올바르지 않아요'); } };
   };
-  $('#s-del').onclick = async () => { if (await confirmBox(`${esc(p.name)} 프로필을 정말 지울까요?<br><small>레벨·별·업적이 모두 사라지고 되돌릴 수 없어요.</small>`, '지우기', '취소')) { online.disconnect(); deleteProfile(p.pid); go(profiles().length ? 'profiles' : 'create'); } };
+  $('#s-del').onclick = async () => {
+    const v = await modal(`<p class="big-q">${esc(p.name)} 프로필을 지울까요?</p><p class="hint-text">레벨·별·업적이 사라지고 되돌릴 수 없어요.</p>
+      <div class="col">${S.familyCode ? '<button class="btn" data-v="here">📱 이 기기에서만 지우기<br><small>가족 기록(파이어베이스)에는 남아요</small></button><button class="btn danger" data-v="all">🗑️ 가족 기록까지 모두 지우기</button>' : '<button class="btn danger" data-v="here">🗑️ 지우기</button>'}<button class="btn" data-v="no">취소</button></div>`).done;
+    if (v !== 'here' && v !== 'all') return;
+    if (v === 'all' && !(await confirmBox('정말 모든 기기와 가족 기록에서 지울까요?', '모두 지우기', '취소'))) return;
+    online.disconnect();
+    if (v === 'all') { try { await deleteRemote(p.pid); } catch (e) { toast('가족 기록은 인터넷이 연결되면 다시 지워 주세요'); } }
+    deleteProfile(p.pid); go(profiles().length || S.familyCode ? 'profiles' : 'create');
+  };
   $('#s-log').onclick = showChangelog;
   $('#s-cred').onclick = () => modal(`<h2>🎼 만든 사람들</h2><div class="scroll credits">
     <p><b>음악</b> MintoDog — Cozy·Magic·Sci-fi Puzzle, Amusement park Stage (CC0, OpenGameArt)</p>
     <p><b>효과음</b> Kenney — Casino Audio, Interface Sounds, Music Jingles (CC0, kenney.nl)</p>
     <p><b>글꼴</b> 배달의민족 주아체 (SIL Open Font License)</p>
-    <p><b>온라인 연결</b> MQTT.js (MIT), 무료 공개 MQTT 중계 서버</p>
+    <p><b>온라인 대전·기록 저장</b> 구글 파이어베이스 (실시간 데이터베이스·익명 로그인, Firebase JS SDK — Apache 2.0)</p>
     <p><b>캐릭터 그림</b> ChatGPT 이미지 생성으로 우리 가족이 직접 만들었어요 (프로필 캐릭터 21종, 모험 상대 30종, 보스 10종, 거북이 선생님 느리)</p>
     <p><b>그 밖의 그림</b> 시스템 이모지</p></div><div class="row"><button class="btn primary" data-v="ok">닫기</button></div>`);
 };
 
 // 테스트·문제 해결용
-window.__omok = { get G() { return G; }, get ctx() { return gctx; }, go, P, S, online, startAI };
+window.__omok = { get G() { return G; }, get ctx() { return gctx; }, go, P, S, save, online, sync, startAI };
 boot();

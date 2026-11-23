@@ -372,3 +372,39 @@ small { opacity: .8; }
 .crop-ring { position: absolute; inset: 14px; border-radius: 50%; border: 3px dashed rgba(255,255,255,.9); box-shadow: 0 0 0 200px rgba(0,0,0,.42); pointer-events: none; }
 .crop-tools { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 4px 0 10px; }
 .crop-tools input { width: 170px; accent-color: #7c5cff; }
+
+/* 기록 보기 */
+.rec-btn { display: block; width: 100%; max-width: 560px; margin: 12px auto 0; background: rgba(255,255,255,.9); }
+.rec-btn small { color: #777; font-size: 13px; margin-left: 6px; }
+.who-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 8px; }
+.who-tabs button { flex: none; display: flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; padding: 6px 12px 6px 6px; background: rgba(255,255,255,.75); font-size: 16px; }
+.who-tabs button.on { background: #7c5cff; color: #fff; }
+.who-tabs .wt-av { font-size: 26px; line-height: 1; }
+.rec-sum { padding: 14px; border-radius: 20px; }
+.rs-head { display: flex; align-items: center; gap: 12px; text-align: left; }
+.rs-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0 8px; }
+.rs-grid div { background: rgba(255,255,255,.8); border-radius: 14px; padding: 8px 4px; display: flex; flex-direction: column; align-items: center; }
+.rs-grid b { font-size: 22px; }
+.rs-grid small { color: #777; font-size: 12px; }
+.rs-split { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 14px; color: #555; justify-content: center; }
+.rec-days { display: flex; align-items: flex-end; gap: 4px; padding: 10px; background: rgba(255,255,255,.8); border-radius: 16px; flex-wrap: wrap; }
+.rd { flex: 1; min-width: 18px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 104px; }
+.rd i { display: flex; flex-direction: column; justify-content: flex-end; width: 70%; max-width: 22px; background: #cfc4ff; border-radius: 6px 6px 2px 2px; overflow: hidden; min-height: 2px; }
+.rd em { display: block; width: 100%; background: #7c5cff; }
+.rd b { font-size: 12px; height: 15px; }
+.rd small { font-size: 10px; color: #888; }
+.rd-legend { width: 100%; text-align: center; font-size: 12px; color: #666; margin: 4px 0 0; }
+.rd-legend span { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: middle; }
+.lg-all { background: #cfc4ff; } .lg-win { background: #7c5cff; }
+.rec-list { display: flex; flex-direction: column; gap: 6px; }
+.rec-row { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "when mode res" "opp opp res" "more more more"; gap: 2px 10px; text-align: left; border: 0; border-radius: 14px; padding: 9px 12px; background: rgba(255,255,255,.88); font-size: 15px; }
+.rr-when { grid-area: when; color: #888; font-size: 13px; }
+.rr-mode { grid-area: mode; font-weight: 700; }
+.rr-opp { grid-area: opp; }
+.rr-more { grid-area: more; color: #777; font-size: 13px; }
+.rr { grid-area: res; align-self: center; border-radius: 999px; padding: 4px 12px; font-weight: 700; color: #fff; }
+.rr.win { background: #2fb36b; } .rr.lose { background: #e0586b; } .rr.draw { background: #999; }
+.sync-line { font-size: 14px; color: #555; margin: 0 0 6px; }
+.profile-card.remote { border: 2px dashed #b7a8ff; background: rgba(255,255,255,.7); }
+.modal .col { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.modal .col small { font-size: 12px; color: #888; }
