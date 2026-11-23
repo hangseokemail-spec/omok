@@ -459,3 +459,4 @@ button.member { width: 100%; border: 0; text-align: left; font: inherit; color: 
 .acc-hint { display: block; max-width: 560px; width: calc(100% - 24px); margin: 8px auto 0; border: 0; border-radius: 16px; padding: 10px 14px; text-align: left; font: inherit; cursor: pointer; }
 .acc-hint small { color: #666; }
 #create-login { margin-top: 10px; }
+.acc-eye { align-self: flex-start; border: 0; background: #f1ecff; color: #5b3fd6; border-radius: 12px; padding: 6px 12px; font: inherit; font-size: 15px; cursor: pointer; }

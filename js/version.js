@@ -1,7 +1,12 @@
 // 버전 정보 — 업데이트할 때마다 여기와 sw.js의 VERSION을 함께 올린다.
-export const VERSION = '1.6.0';
+export const VERSION = '1.6.1';
 export const BUILD_DATE = '2026-11-24';
 export const CHANGELOG = [
+  {
+    v: '1.6.1', date: '2026-11-24', items: [
+      '아이디 창에 "👁️ 비밀번호 보이기" 단추 — 잘못 쳤는지 눈으로 확인',
+    ],
+  },
   {
     v: '1.6.0', date: '2026-11-24', items: [
       '🔑 아이디·비밀번호: 아이디를 만들면 휴대폰·태블릿·컴퓨터 어디서든 같은 아이디로 들어와 그대로 이어 해요',

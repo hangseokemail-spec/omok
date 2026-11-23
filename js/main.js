@@ -125,6 +125,14 @@ function boot() {
 const famCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
 function accForm(m, onOk) {
   const ok = $('#ac-ok', m.el), err = $('#ac-err', m.el);
+  // 비밀번호 보이기(아이들이 잘못 쳤는지 볼 수 있게)
+  const form = $('.acc-form', m.el);
+  form.insertAdjacentHTML('beforeend', '<button type="button" class="acc-eye" id="ac-eye">👁️ 비밀번호 보이기</button>');
+  $('#ac-eye', m.el).onclick = e => {
+    const pws = [...m.el.querySelectorAll('input[data-pw]')], show = pws[0]?.type === 'password';
+    pws.forEach(i => { i.type = show ? 'text' : 'password'; });
+    e.currentTarget.textContent = show ? '🙈 비밀번호 숨기기' : '👁️ 비밀번호 보이기';
+  };
   const run = async () => {
     err.textContent = ''; ok.disabled = true; const old = ok.textContent; ok.textContent = '잠깐만요…';
     try { await onOk(msg => { err.textContent = msg; }); } catch (e) { console.warn(e); err.textContent = e.code === 'omok/no-record' ? '이 아이디에 연결된 기록을 못 찾았어요' : errMsg(e); }
@@ -138,7 +146,7 @@ function accForm(m, onOk) {
 function showLogin() {
   const m = modal(`<h2>🔑 아이디로 들어가기</h2><p class="hint-text">다른 기기에서 만든 아이디로 들어오면 레벨·별·업적이 그대로 이어져요.</p>
     <div class="acc-form"><label>아이디<input id="ac-id" maxlength="12" autocapitalize="off" autocomplete="username" spellcheck="false"></label>
-    <label>비밀번호<input id="ac-pw" type="password" maxlength="30" autocomplete="current-password"></label></div>
+    <label>비밀번호<input id="ac-pw" type="password" data-pw maxlength="30" autocomplete="current-password"></label></div>
     <p class="acc-err" id="ac-err"></p>
     <div class="row"><button class="btn" data-v="no">취소</button><button class="btn primary big" id="ac-ok">들어가기</button></div>
     <p class="hint-text">비밀번호를 잊었으면: 그 프로필이 있는 기기에서 설정 › "아이디 새로 만들기"</p>`, { dismiss: false });
@@ -172,11 +180,11 @@ function showCreateAccount() {
   const p = P();
   const m = modal(`<h2>🔑 아이디 만들기</h2><p class="hint-text"><b>${esc(p.name)}</b>의 기록에 아이디를 붙여요. 휴대폰·태블릿·컴퓨터 어디서든 이 아이디로 들어오면 그대로 이어져요.</p>
     <div class="acc-form"><label>아이디 <small>${ID_RULE}</small><input id="ac-id" maxlength="12" autocapitalize="off" autocomplete="username" spellcheck="false"></label>
-    <label>비밀번호 <small>4자 이상</small><input id="ac-pw" type="password" maxlength="30" autocomplete="new-password"></label>
-    <label>비밀번호 한 번 더<input id="ac-pw2" type="password" maxlength="30" autocomplete="new-password"></label></div>
+    <label>비밀번호 <small>4자 이상</small><input id="ac-pw" type="password" data-pw maxlength="30" autocomplete="new-password"></label>
+    <label>비밀번호 한 번 더<input id="ac-pw2" type="password" data-pw maxlength="30" autocomplete="new-password"></label></div>
     <p class="acc-err" id="ac-err"></p>
     <div class="row"><button class="btn" data-v="no">취소</button><button class="btn primary big" id="ac-ok">만들기</button></div>
-    <p class="hint-text">비밀번호는 암호화되어 보관돼요. 아이디와 비밀번호는 꼭 기억해 두세요!</p>`, { dismiss: false });
+    <p class="hint-text">비밀번호는 암호화되어 보관돼요. 아이디와 비밀번호는 꼭 기억하고, 엄마·아빠에게도 알려 두세요!</p>`, { dismiss: false });
   accForm(m, async fail => {
     const id = $('#ac-id', m.el).value, pw = $('#ac-pw', m.el).value, pw2 = $('#ac-pw2', m.el).value;
     if (!idOk(id)) return fail(`아이디는 ${ID_RULE}로 써 주세요 (띄어쓰기·기호 없이)`);
@@ -196,9 +204,9 @@ function showCreateAccount() {
 function showChangePw() {
   const p = P(); if (!p.account) return;
   const m = modal(`<h2>🔒 비밀번호 바꾸기</h2><p class="hint-text">아이디 <b>${esc(p.account.id)}</b></p>
-    <div class="acc-form"><label>지금 비밀번호<input id="ac-old" type="password" maxlength="30" autocomplete="current-password"></label>
-    <label>새 비밀번호 <small>4자 이상</small><input id="ac-pw" type="password" maxlength="30" autocomplete="new-password"></label>
-    <label>새 비밀번호 한 번 더<input id="ac-pw2" type="password" maxlength="30" autocomplete="new-password"></label></div>
+    <div class="acc-form"><label>지금 비밀번호<input id="ac-old" type="password" data-pw maxlength="30" autocomplete="current-password"></label>
+    <label>새 비밀번호 <small>4자 이상</small><input id="ac-pw" type="password" data-pw maxlength="30" autocomplete="new-password"></label>
+    <label>새 비밀번호 한 번 더<input id="ac-pw2" type="password" data-pw maxlength="30" autocomplete="new-password"></label></div>
     <p class="acc-err" id="ac-err"></p>
     <div class="row"><button class="btn" data-v="no">취소</button><button class="btn primary big" id="ac-ok">바꾸기</button></div>`, { dismiss: false });
   accForm(m, async fail => {
