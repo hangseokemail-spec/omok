@@ -45,7 +45,7 @@ class Online {
     const on = (s, gone) => {
       const id = s.key, v = gone ? null : s.val();
       // 내 프로필이 다른 기기에서도 켜져 있으면 알림
-      if (id === this.me?.pid && v && v.dev && v.dev !== this.dev) { this.emit('dupe', v); return; }
+      if (id === this.me?.pid && v && v.dev && v.dev !== this.dev) { this.otherDev = v.dev; this.emit('dupe', v); return; }
       this.members.set(id, { ...(this.members.get(id) || {}), online: !!v, s: v?.s || 'off', ts: v?.ts || 0 }); this.emit('members');
     };
     add(L.onChildAdded(R('card'), s => card(s))); add(L.onChildChanged(R('card'), s => card(s))); add(L.onChildRemoved(R('card'), s => card(s, true)));
@@ -63,7 +63,7 @@ class Online {
     add(L.onValue(L.ref(c.db, '.info/connected'), s => {
       if (s.val()) {
         // 같은 프로필이 다른 기기에서 이미 켜져 있는지 먼저 본다
-        L.get(R('on/' + this.me.pid)).then(s => { const v = s.val(); if (v && v.dev && v.dev !== this.dev && this.now() - (+v.ts || 0) < STALE) this.emit('dupe', v); }).catch(() => {})
+        L.get(R('on/' + this.me.pid)).then(s => { const v = s.val(); if (v && v.dev && v.dev !== this.dev && this.now() - (+v.ts || 0) < STALE) { this.otherDev = v.dev; this.emit('dupe', v); } }).catch(() => {})
           .finally(() => L.onDisconnect(R('on/' + this.me.pid)).remove().then(() => { this.publishProfile(); this.setStatus(this.status); }).catch(() => {}));
         this.setState('on');
       } else if (this.state === 'on') this.setState('reconnecting');
@@ -77,7 +77,13 @@ class Online {
   disconnect() {
     this.gen++;
     clearInterval(this.hb); clearTimeout(this.retry);
-    if (this.offs.length && this.me && this.R) { this.L.remove(this.R('on/' + this.me.pid)).catch(() => {}); }
+    // 접속 표시 지우기 — 같은 프로필이 다른 창(기기)에서도 켜져 있으면 그쪽 표시는 건드리지 않는다
+    if (this.offs.length && this.me && this.R) {
+      const r = this.R('on/' + this.me.pid);
+      try { this.L.onDisconnect(r).cancel().catch(() => {}); } catch (e) {}
+      if (!this.otherDev) this.L.remove(r).catch(() => {});
+    }
+    this.otherDev = null;
     for (const f of this.offs) try { f(); } catch (e) {}
     this.offs = [];
     if (this.gameOff) { this.gameOff(); this.gameOff = null; }
@@ -85,7 +91,7 @@ class Online {
   }
   ready() { return this.offs.length && this.R; }
   // 창을 닫거나 다른 곳으로 갈 때 바로 '접속 안 함'으로 (서버의 자동 정리를 기다리지 않게)
-  goodbye() { if (this.ready() && this.me) { try { this.L.remove(this.R('on/' + this.me.pid)); } catch (e) {} } }
+  goodbye() { if (this.ready() && this.me && !this.otherDev) { try { this.L.remove(this.R('on/' + this.me.pid)); } catch (e) {} } }
   push(path, obj) {
     if (!this.ready()) return;
     for (const k of Object.keys(obj)) if (obj[k] === undefined) delete obj[k];
