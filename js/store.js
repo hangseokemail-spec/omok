@@ -9,12 +9,24 @@ export const seasonNow = () => today().slice(0, 7);
 
 const DEFAULT_SETTINGS = { bgm: 0.45, sfx: 0.8, tapMode: 'auto', reduceMotion: false, warn: true, restMin: 20, sadFx: true };
 
+// 링크로 들어온 사람은 모두 한 방(ROOM)에 모인다 — 가족 코드 같은 구분 없음.
+// (시험용: 주소에 ?room=zz… 를 붙이면 그 창에서만 따로 떨어진 방을 쓴다)
+export const ROOM = (() => {
+  try {
+    const q = new URLSearchParams(location.search).get('room');
+    if (q && /^zz[a-z0-9-]{4,22}$/.test(q)) sessionStorage.setItem('omok-room', q);
+    return sessionStorage.getItem('omok-room') || 'omok-all';
+  } catch (e) { return 'omok-all'; }
+})();
 export let S = load();
 function load() {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = null; }
   if (!s) s = { deviceId: rid(), profiles: {}, active: null, settings: { ...DEFAULT_SETTINGS }, familyCode: null, seenVersion: null };
   s.settings = { ...DEFAULT_SETTINGS, ...s.settings };
+  // 예전 가족 코드에 있던 기록은 한 방으로 옮긴다(sync가 한 번 옮기고 oldFam을 지움)
+  if (s.familyCode && s.familyCode !== ROOM && !/^zz/.test(s.familyCode) && !s.oldFam) s.oldFam = s.familyCode;
+  s.familyCode = ROOM;
   for (const p of Object.values(s.profiles)) migrate(p);
   // 창(탭)마다 고른 프로필을 따로 기억 → 한 기기에서 창 두 개로 두 사람이 할 수 있게
   try { const ta = sessionStorage.getItem(TAB_KEY); if (ta && s.profiles[ta]) s.active = ta; } catch (e) {}

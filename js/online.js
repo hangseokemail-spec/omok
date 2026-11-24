@@ -1,5 +1,5 @@
-// 가족 온라인 대전: 파이어베이스 실시간 데이터베이스로 접속자 목록, 대전 신청·수락, 수 주고받기
-// 가족 코드 폴더(fam/<코드>/) 안에서만 주고받는다.
+// 온라인 대전: 파이어베이스 실시간 데이터베이스로 접속자 목록, 대전 신청·수락, 수 주고받기
+// 링크로 들어온 사람은 모두 한 방(fam/<방>/)에서 주고받는다.
 //   card/<pid>  대전실에 보이는 내 카드(이름·캐릭터·사진·점수)
 //   on/<pid>    접속 상태(창을 닫거나 연결이 끊기면 서버가 자동으로 지움)
 //   in/<pid>/…  나에게 온 신청·대답 (읽으면 지움)
@@ -10,6 +10,7 @@ import { isPhoto } from './photo.js';
 const rid = (n = 10) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
 const STALE = 180000;
 const LETTER_DAYS = 3;
+const SHOW_DAYS = 14; // 접속하지 않은 사람은 최근 2주 안에 왔던 사람만 보여 준다
 
 class Online {
   constructor() { this.members = new Map(); this.h = {}; this.state = 'off'; this.game = null; this.status = 'idle'; this.lastSeen = {}; this.offs = []; this.gen = 0; this.gameOff = null; this.offset = 0; }
@@ -106,6 +107,7 @@ class Online {
     const now = this.now();
     return [...this.members.entries()].filter(([pid, v]) => v.profile && pid !== this.me?.pid)
       .map(([pid, v]) => ({ ...v.profile, pid, photo: isPhoto(v.profile.photo) ? v.profile.photo : null, online: !!v.online && now - (v.ts || 0) < STALE, s: v.s }))
+      .filter(m => m.online || now - (+m.ts || 0) < SHOW_DAYS * 86400000)
       .sort((a, b) => (b.online - a.online) || Math.abs(a.r - (this.me?.rating.r || 1000)) - Math.abs(b.r - (this.me?.rating.r || 1000)));
   }
 

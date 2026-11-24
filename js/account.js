@@ -1,6 +1,6 @@
 // 아이디·비밀번호: 어떤 기기에서든 같은 아이디로 들어오면 같은 진행 상태로 이어 하기
 // - 비밀번호는 파이어베이스 로그인(이메일/비밀번호 방식)이 암호화해서 보관한다. 데이터베이스에는 그대로 적지 않는다.
-// - 데이터베이스 users/<계정>: { id, fam(가족 코드), pid(프로필), name } — 본인만 읽고 쓸 수 있다.
+// - 데이터베이스 users/<계정>: { id, fam(방 이름), pid(프로필), name } — 본인만 읽고 쓸 수 있다.
 // - 아이들은 이메일이 없으니 아이디를 내부용 주소로 바꿔 쓴다(메일은 보내지 않음).
 import { cloudReady, cloud } from './cloud.js';
 
@@ -39,17 +39,21 @@ export async function createAccount(id, pw, p, fam) {
 }
 
 // 아이디로 들어가기 → { id, fam, pid, name, data(프로필 JSON 글자), upd }
-export async function login(id, pw) {
+export async function login(id, pw, room) {
   const c = await cloudReady(), L = c.lib;
   const cred = await L.signInWithEmailAndPassword(c.auth, emailOf(id), pwOf(pw));
   c.uid = cred.user.uid;
   const rec = (await L.get(L.ref(c.db, 'users/' + cred.user.uid))).val();
   if (!rec || !rec.fam || !rec.pid) throw Object.assign(new Error('기록 없음'), { code: 'omok/no-record' });
-  const prof = (await L.get(L.ref(c.db, `fam/${rec.fam}/profiles/${rec.pid}`))).val();
-  return { ...rec, data: prof?.d || null, upd: prof?.upd || 0 };
+  // 한 방(room)에 있는 기록과 예전 가족 코드 폴더 기록 중 더 나중 것을 쓴다
+  const read = f => L.get(L.ref(c.db, `fam/${f}/profiles/${rec.pid}`)).then(s => s.val()).catch(() => null);
+  const [a, b] = await Promise.all([read(room || rec.fam), room && rec.fam !== room ? read(rec.fam) : null]);
+  const prof = !a ? b : !b ? a : ((b.upd || 0) > (a.upd || 0) ? b : a);
+  if (room && rec.fam !== room) L.update(L.ref(c.db, 'users/' + cred.user.uid), { fam: room }).catch(() => {});
+  return { ...rec, fam: room || rec.fam, data: prof?.d || null, upd: prof?.upd || 0 };
 }
 
-// 아이디가 가리키는 가족 코드·프로필 고치기(가족 코드를 바꿨을 때)
+// 아이디가 가리키는 방·프로필 고치기
 export async function updateAccount(patch) {
   const c = await cloudReady(), L = c.lib, u = c.auth.currentUser;
   if (!u || u.isAnonymous) return;

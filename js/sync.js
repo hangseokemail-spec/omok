@@ -1,6 +1,6 @@
-// 아이들 기록을 파이어베이스에 저장하고, 다른 기기와 맞춘다.
-//   fam/<코드>/profiles/<pid>  { d: 프로필 전체(JSON 글자), upd: 마지막 저장 시각, name, avatar, level }
-//   fam/<코드>/games/<pid>/<키> 한 판 기록 (덧붙이기만 가능)
+// 아이들 기록을 파이어베이스에 저장하고, 다른 기기와 맞춘다. 모두 한 방(fam/<ROOM>/)에 둔다.
+//   fam/<방>/profiles/<pid>  { d: 프로필 전체(JSON 글자), upd: 마지막 저장 시각, name, avatar, level }
+//   fam/<방>/games/<pid>/<키> 한 판 기록 (덧붙이기만 가능)
 // 인터넷이 없을 때는 이 기기에 모아 뒀다가 연결되면 올린다.
 import { cloudReady, famRef, onConn } from './cloud.js';
 import { S, save, onSave, migrate } from './store.js';
@@ -29,39 +29,70 @@ export async function startSync() {
   let c;
   try { c = await cloudReady(); } catch (e) { setState('error'); setTimeout(() => { if (fam === code && !offs.length) { fam = null; startSync(); } }, 20000); return; }
   if (fam !== code) return;
-  const L = c.lib, R = p => famRef(code, p);
-  const got = s => {
-    const v = s.val(); if (!v || typeof v.d !== 'string') return;
-    let p; try { p = JSON.parse(v.d); } catch (e) { return; }
-    if (!p || p.pid !== s.key) return;
-    sync.remote[s.key] = { pid: s.key, upd: v.upd, data: v.d, name: p.name, avatar: p.avatar, photo: p.showPhoto !== false ? p.photo : null, level: p.level, rating: p.rating, days: p.days?.length || 0 };
-    const local = S.profiles[s.key];
-    if (local && (v.upd || 0) > (local.upd || 0) && v.d !== sent[s.key]) {
-      // 다른 기기에서 더 나중에 저장한 기록 → 이 기기에 반영
-      replaceInPlace(local, migrate(p)); local.upd = v.upd;
-      sent[s.key] = bodyOf(local);
-      try { localStorage.setItem('omok-byeolbit-v1', JSON.stringify(S)); } catch (e) {}
-      sync.emit('pulled', s.key);
-    } else if (local && (v.upd || 0) === (local.upd || 0)) sent[s.key] = bodyOf(local);
-    sync.emit('remote');
-  };
-  offs.push(L.onChildAdded(R('profiles'), got), L.onChildChanged(R('profiles'), got),
-    L.onChildRemoved(R('profiles'), s => { delete sync.remote[s.key]; sync.emit('remote'); }));
+  lib = c.lib;
   offs.push(onConn(ok => { setState(ok ? 'on' : 'offline'); if (ok) { schedule(300); flushGames(); } }));
   // 처음 한 번: 서버 기록과 먼저 맞춘 다음, 서버에 없거나 더 새로운 이 기기 프로필만 올린다
-  L.get(R('profiles')).then(snap => {
-    if (fam !== code) return;
-    snap.forEach(ch => { got(ch); });
-    primed = true;
-    schedule(50); flushGames();
-  }).catch(() => {});
+  await watchLocal();
+  migrateOld();
 }
-export function stopSync() { for (const f of offs) try { f(); } catch (e) {} offs = []; fam = null; primed = false; sync.remote = {}; setState('off'); }
+// 서버에서 받은 내 프로필 기록
+function got(s) {
+  const pid = s.key, v = s.val();
+  if (!v || typeof v.d !== 'string') { delete sync.remote[pid]; return; }
+  let p; try { p = JSON.parse(v.d); } catch (e) { return; }
+  if (!p || p.pid !== pid) return;
+  sync.remote[pid] = { pid, upd: v.upd, data: v.d, name: p.name, avatar: p.avatar, photo: p.showPhoto !== false ? p.photo : null, level: p.level, rating: p.rating, days: p.days?.length || 0 };
+  const local = S.profiles[pid];
+  if (local && (v.upd || 0) > (local.upd || 0) && v.d !== sent[pid]) {
+    // 다른 기기에서 더 나중에 저장한 기록 → 이 기기에 반영
+    replaceInPlace(local, migrate(p)); local.upd = v.upd;
+    sent[pid] = bodyOf(local);
+    try { localStorage.setItem('omok-byeolbit-v1', JSON.stringify(S)); } catch (e) {}
+    sync.emit('pulled', pid);
+  } else if (local && (v.upd || 0) === (local.upd || 0)) sent[pid] = bodyOf(local);
+  sync.emit('remote');
+}
+// 이 기기에 있는 프로필만 서버에서 지켜본다(다른 사람 기록은 받지 않음)
+const watched = new Map(), watching = new Set();
+let lib = null;
+async function watchLocal() {
+  if (!fam || !lib) return;
+  const L = lib, code = fam, R = p => famRef(code, p);
+  for (const [pid, off] of watched) if (!S.profiles[pid]) { try { off(); } catch (e) {} watched.delete(pid); delete sync.remote[pid]; }
+  const fresh = Object.keys(S.profiles).filter(pid => !watched.has(pid) && !watching.has(pid));
+  fresh.forEach(pid => watching.add(pid));
+  await Promise.all(fresh.map(pid => L.get(R('profiles/' + pid)).then(got).catch(() => {})));
+  for (const pid of fresh) {
+    watching.delete(pid);
+    if (fam === code && S.profiles[pid] && !watched.has(pid)) watched.set(pid, L.onValue(R('profiles/' + pid), got));
+  }
+  if (fam !== code) return;
+  if (!primed) { primed = true; flushGames(); }
+  schedule(50);
+}
+// 예전 가족 코드 폴더에 있던 이 기기 프로필의 대국 기록을 한 방으로 한 번 옮긴다
+async function migrateOld() {
+  const old = S.oldFam, code = fam, L = lib;
+  if (!old || !code || !L || old === code) return;
+  try {
+    for (const pid of Object.keys(S.profiles)) {
+      const snap = await L.get(L.query(famRef(old, 'games/' + pid), L.limitToLast(300)));
+      const items = []; snap.forEach(g => { items.push([g.key, g.val()]); });
+      await Promise.all(items.map(([k, v]) => L.set(famRef(code, `games/${pid}/${k}`), v).catch(() => {})));
+    }
+    if (fam === code) { delete S.oldFam; save(); }
+  } catch (e) { console.warn('예전 기록 옮기기는 다음에 다시', e); }
+}
+export function stopSync() {
+  for (const f of offs) try { f(); } catch (e) {}
+  for (const off of watched.values()) try { off(); } catch (e) {}
+  offs = []; watched.clear(); watching.clear(); fam = null; primed = false; sync.remote = {}; setState('off');
+}
 
 // 저장할 때마다(조금 모았다가) 바뀐 프로필만 올린다
 function schedule(ms = 1200) { clearTimeout(timer); timer = setTimeout(pushProfiles, ms); }
 export const pushSoon = () => schedule(100);
-onSave(() => { if (fam) schedule(); });
+onSave(() => { if (fam) { schedule(); watchLocal(); } });
 
 async function pushProfiles() {
   if (!fam || !offs.length || !primed) return;
@@ -127,7 +158,7 @@ export function adoptRemote(pid) {
   S.profiles[pid] = p; sent[pid] = bodyOf(p); save();
   return p;
 }
-// 가족 기록에서도 지우기
+// 온라인 기록에서도 지우기
 export async function deleteRemote(pid) {
   if (!S.familyCode) return;
   const c = await cloudReady(), L = c.lib, code = S.familyCode;

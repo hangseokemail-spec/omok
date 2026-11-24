@@ -1,7 +1,7 @@
 // 오목 별빛 대모험 — 화면과 흐름
 import { VERSION, BUILD_DATE, CHANGELOG } from './version.js';
 import { S, P, save, profiles, newProfile, setActive, deleteProfile, touchDay, addXP, unlock, has, rewardLabel, boxChoices, checkAchievements,
-  applyRating, previewDelta, exportProfile, importProfile, setFamilyCode, rollSeason, today, migrate } from './store.js';
+  applyRating, previewDelta, exportProfile, importProfile, rollSeason, today, migrate } from './store.js';
 import { WORLDS, MISSIONS, stageInfo, stageSetup, SCENES, sceneById, STONES, BOARDS, EFFECTS, POSES, AVATARS_FREE, AVATARS_MORE, LEVEL_REWARDS,
   levelTitle, xpNeed, tierOf, stepFloor, STEP_POINTS, MAX_STEP, ACHIEVEMENTS, TIER_ANIMALS } from './data.js';
 import { rng32, BLACK, WHITE, createBoard, play, lineStones } from './engine/core.js';
@@ -17,7 +17,7 @@ import { ART } from './art.js';
 import { pickPhoto, isPhoto } from './photo.js';
 import { LESSONS, WORLD_TIPS, lessonBoard } from './lessons.js';
 import { ID_RULE, idOk, pwOk, normId, createAccount, login as accountLogin, changePassword, updateAccount, errMsg } from './account.js';
-import { sync, startSync, stopSync, logGame, loadGames, adoptRemote, deleteRemote, pushSoon } from './sync.js';
+import { sync, startSync, stopSync, logGame, loadGames, deleteRemote, pushSoon } from './sync.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -93,8 +93,8 @@ function boot() {
   $('#ver').textContent = `오목 별빛 대모험 v${VERSION} · ${BUILD_DATE.replace(/-/g, '.')}`;
   $('#ver').onclick = showChangelog;
   const q = new URLSearchParams(location.search);
-  const fam = q.get('f') || q.get('family');
-  if (fam) { setFamilyCode(fam); q.delete('f'); q.delete('family'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); }
+  // 예전 가족 링크(?f=…)로 들어와도 모두 같은 방 — 주소만 깔끔히
+  if (['f', 'family', 'room'].some(k => q.has(k))) { ['f', 'family', 'room'].forEach(k => q.delete(k)); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); }
   const unlockAudio = () => { sound.unlock(); window.removeEventListener('pointerdown', unlockAudio, true); };
   window.addEventListener('pointerdown', unlockAudio, true);
   document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('[data-v]') && !e.target.closest('.nosnd')) sound.play('click', { vol: 0.7 }); }, true);
@@ -104,7 +104,7 @@ function boot() {
   online.on('invite', onInvite);
   online.on('letter', onLetter);
   window.addEventListener('pagehide', () => online.goodbye());
-  window.addEventListener('pageshow', e => { if (e.persisted && S.familyCode) { online.disconnect(); connectOnline(); } });
+  window.addEventListener('pageshow', e => { if (e.persisted) { online.disconnect(); connectOnline(); } });
   // 새 버전이 올라오면 자동으로 새로 고침(대국 중이면 끝난 뒤)
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
   setInterval(checkUpdate, 5 * 60000);
@@ -116,14 +116,15 @@ function boot() {
   sync.on('pulled', pid => { if (pid === S.active && ['home', 'settings', 'custom', 'achievements'].includes(cur)) { toast('☁️ 다른 기기에서 한 기록을 받아왔어요'); go(cur); } });
   homeScene();
   const p = P();
-  if (S.familyCode) startSync();
-  if (!p && !profiles().length && S.familyCode) autoProfile();
-  else if (!p) go(profiles().length || S.familyCode ? 'profiles' : 'create');
+  startSync();
+  if (!p && !profiles().length) autoProfile();
+  else if (!p) go('profiles');
   else { touchDay(p); save(); connectOnline(); go('home'); }
+  // 아이디가 예전 가족 코드를 가리키고 있으면 한 방으로 고쳐 둔다
+  if (p?.account && S.accRoom !== S.familyCode) updateAccount({ fam: S.familyCode }).then(() => { S.accRoom = S.familyCode; save(); }).catch(() => {});
   online.on('dupe', onDupe);
 }
 // ---------------- 아이디·비밀번호 (어느 기기에서든 같은 상태로)
-const famCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
 function accForm(m, onOk) {
   const ok = $('#ac-ok', m.el), err = $('#ac-err', m.el);
   // 비밀번호 보이기(아이들이 잘못 쳤는지 볼 수 있게)
@@ -155,7 +156,7 @@ function showLogin() {
     const id = $('#ac-id', m.el).value, pw = $('#ac-pw', m.el).value;
     if (!idOk(id)) return fail(`아이디는 ${ID_RULE}예요`);
     if (!pwOk(pw)) return fail('비밀번호를 써 주세요');
-    const res = await accountLogin(id, pw);
+    const res = await accountLogin(id, pw, S.familyCode);
     m.close('ok');
     await applyLogin(res);
   });
@@ -166,13 +167,12 @@ async function applyLogin(res) {
   const before = P();
   // 이 기기에서 방금 자동으로 만든(아직 한 판도 안 둔) 프로필은 정리
   if (before && before.pid !== res.pid && before.autoName && !before.stats.games) { try { await deleteRemote(before.pid); } catch (e) {} deleteProfile(before.pid); }
-  if (S.familyCode !== res.fam) { online.disconnect(); stopSync(); setFamilyCode(res.fam); }
   const fresh = migrate(JSON.parse(res.data)); fresh.upd = res.upd;
   const local = S.profiles[res.pid];
   if (!local) S.profiles[res.pid] = fresh;
   else if ((res.upd || 0) >= (local.upd || 0)) { for (const k of Object.keys(local)) delete local[k]; Object.assign(local, fresh); }
   const p = S.profiles[res.pid];
-  p.account = { id: res.id }; delete p.autoName;
+  p.account = { id: res.id }; delete p.autoName; S.accRoom = S.familyCode;
   setActive(p.pid); touchDay(p); save(); connectOnline(); go('home');
   sound.play('levelup'); toast(`${guideFace('clap')} <b>${esc(p.name)}</b>(으)로 들어왔어요! 이어서 해요`, 3000);
 }
@@ -191,9 +191,8 @@ function showCreateAccount() {
     if (!idOk(id)) return fail(`아이디는 ${ID_RULE}로 써 주세요 (띄어쓰기·기호 없이)`);
     if (!pwOk(pw)) return fail('비밀번호를 4자 이상으로 써 주세요');
     if (pw !== pw2) return fail('비밀번호 두 개가 달라요');
-    if (!S.familyCode) { setFamilyCode(famCode()); connectOnline(); }
     const a = await createAccount(id, pw, p, S.familyCode);
-    p.account = { id: a.id }; delete p.autoName; save(); pushSoon();
+    p.account = { id: a.id }; delete p.autoName; S.accRoom = S.familyCode; save(); pushSoon();
     m.close('ok'); sound.play('achieve');
     await modal(`<div class="waiting"><span class="foe-big">🔑</span><h2>아이디를 만들었어요!</h2><p>아이디 <b>${esc(a.id)}</b></p>
       <p>다른 기기에서는 처음 화면이나 설정의 <b>"🔑 아이디로 들어가기"</b>를 누르고 이 아이디와 비밀번호를 쓰면 돼요.</p>
@@ -247,7 +246,7 @@ async function onDupe() {
   if (p.account) { await modal(`<p class="big-q">이 아이디(${esc(p.account.id)})로 다른 기기에서도 들어와 있어요</p><p>한 번에 한 기기에서만 하는 게 좋아요. 다른 기기에서 한 기록도 자동으로 합쳐져요.</p><div class="row"><button class="btn primary" data-v="ok">알겠어요</button></div>`).done; return; }
   const v = await modal(`<p class="big-q">'${esc(p.name)}' 프로필이 다른 기기에서도 켜져 있어요</p>
     <p>같은 사람끼리는 서로 안 보이고 대전도 할 수 없어요. 이 기기에서는 다른 사람으로 할까요?</p>
-    <div class="col"><button class="btn primary" data-v="new">✨ 이 기기는 새 이름으로 하기</button><button class="btn" data-v="pick">👥 다른 가족 프로필 고르기</button><button class="btn" data-v="no">그대로 두기</button></div>`).done;
+    <div class="col"><button class="btn primary" data-v="new">✨ 이 기기는 새 이름으로 하기</button><button class="btn" data-v="pick">👥 다른 프로필 고르기</button><button class="btn" data-v="no">그대로 두기</button></div>`).done;
   if (v === 'new') { online.disconnect(); autoProfile(); }
   else if (v === 'pick') go('profiles');
 }
@@ -263,7 +262,7 @@ async function checkUpdate() {
     setTimeout(() => location.reload(), 2000);
   } catch (e) {}
 }
-function connectOnline() { if (S.familyCode) startSync(); const p = P(); if (p && S.familyCode) online.connect(S.familyCode, p); }
+function connectOnline() { startSync(); const p = P(); if (p) online.connect(S.familyCode, p); }
 
 function showChangelog() {
   const items = CHANGELOG.map(c => `<h3>v${c.v} <small>${c.date}</small></h3><ul>${c.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>`).join('');
@@ -277,22 +276,13 @@ const SCREENS = {};
 SCREENS.profiles = () => {
   sound.bgm('title');
   const list = profiles();
-  const remoteOnly = Object.values(sync.remote).filter(r => !S.profiles[r.pid]).sort((a, b) => a.name.localeCompare(b.name));
   app.innerHTML = `<div class="panel center-col"><h1 class="logo">⚫ 오목 별빛 대모험 ⚪</h1><p class="sub">누가 할까요?</p>
     <div class="profile-grid">${list.map(p => `<button class="profile-card" data-pid="${p.pid}"><span class="av-big">${avatarOf(p)}</span><b>${esc(p.name)}</b>${titleBadge(p)}${tierBadge(p.rating.step)}</button>`).join('')}
-    <button class="profile-card add" data-add="1"><span class="av-big">➕</span><b>새 프로필</b><small>가족 한 명씩 만들어요</small></button>
+    <button class="profile-card add" data-add="1"><span class="av-big">➕</span><b>새 프로필</b><small>한 사람씩 만들어요</small></button>
     <button class="profile-card add" data-login="1"><span class="av-big">🔑</span><b>아이디로<br>들어가기</b><small>내 아이디·비밀번호로</small></button></div>
-    ${remoteOnly.length ? `<p class="sub">☁️ 다른 기기에서 하던 가족</p><div class="profile-grid">${remoteOnly.map(r => `<button class="profile-card remote" data-rpid="${esc(r.pid)}"><span class="av-big">${faceOf(r)}</span><b>${esc(r.name)}</b><small>Lv.${+r.level || 1} · 이 기기에서 이어 하기</small></button>`).join('')}</div>` : ''}
-    ${S.familyCode && sync.state === 'connecting' ? '<p class="hint-text">☁️ 가족 기록을 불러오는 중…</p>' : ''}</div>`;
+    <p class="hint-text">다른 기기에서 하던 기록은 🔑 아이디로 들어가면 그대로 이어져요.</p></div>`;
   app.onclick = async e => {
     if (e.target.closest('[data-login]')) { showLogin(); return; }
-    const rc = e.target.closest('[data-rpid]');
-    if (rc) {
-      const r = sync.remote[rc.dataset.rpid]; if (!r) return;
-      if (!(await confirmBox(`<b>${esc(r.name)}</b>의 기록을 이 기기로 가져와서 이어 할까요?<br><small>레벨·별·업적이 그대로 이어져요.</small>`, '가져오기', '취소'))) return;
-      const np = adoptRemote(r.pid); if (!np) return;
-      setActive(np.pid); touchDay(np); save(); connectOnline(); toast(`${esc(np.name)}의 기록을 가져왔어요!`); go('home'); return;
-    }
     const c = e.target.closest('[data-pid]');
     if (c) { setActive(c.dataset.pid); touchDay(P()); save(); connectOnline(); go('home'); }
     if (e.target.closest('[data-add]')) go('create');
@@ -311,7 +301,7 @@ SCREENS.create = () => {
     <label class="field">이름 (8글자까지)<input id="nm" maxlength="8" placeholder="예: 별명" autocomplete="off"></label>
     <div class="row"><button class="btn" id="cancel" ${profiles().length ? '' : 'hidden'}>돌아가기</button><button class="btn primary big" id="ok">시작하기!</button></div>
     <button class="btn small" id="create-login">🔑 아이디가 있어요</button>
-    <p class="hint-text">이름은 가족 대전실에서 다른 사람에게도 보여요.</p></div>`;
+    <p class="hint-text">이름은 온라인 대전에서 다른 사람에게도 보여요.</p></div>`;
   app.onclick = e => {
     const a = e.target.closest('[data-a]');
     if (a) { av = a.dataset.a; $$('.av-opt').forEach(b => b.classList.toggle('on', b.dataset.a === av)); }
@@ -343,7 +333,7 @@ SCREENS.home = () => {
   sound.bgm('title');
   rollSeason(p);
   const next = nextStage(p), achN = Object.keys(p.achievements).length;
-  const famState = S.familyCode ? (online.state === 'on' ? `<span class="dot on"></span>${online.list().filter(m => m.online).length}명 접속 중` : '<span class="dot"></span>연결 중…') : '가족 코드 필요';
+  const famState = online.state === 'on' ? `<span class="dot on"></span>${online.list().filter(m => m.online).length}명 접속 중` : '<span class="dot"></span>연결 중…';
   app.innerHTML = `<div class="home">
     <div class="me-card glass">
       <button class="av-big nosnd" id="swap" title="프로필 바꾸기">${avatarOf(p)}</button>
@@ -351,9 +341,9 @@ SCREENS.home = () => {
     </div>
     ${p.autoName ? `<div class="name-card glass"><span>내 이름 <b>${esc(p.name)}</b> (자동으로 지었어요)</span><input id="nm2" maxlength="8" placeholder="진짜 이름이나 별명" autocomplete="off"><button class="btn small primary" id="nm2ok">정하기</button>
       <button class="btn small" id="haveid">🔑 아이디가 있어요</button>
-      ${Object.values(sync.remote).some(r => !S.profiles[r.pid]) ? '<button class="btn small" id="mine">다른 기기에서 하던 사람이에요</button>' : ''}</div>`
+</div>`
       : !p.account ? `<button class="acc-hint glass" id="mkid">🔑 <b>아이디 만들기</b> <small>— 어떤 기기에서든 이 기록 그대로 이어 해요</small></button>` : ''}
-    ${S.familyCode ? '<div class="fam-strip" id="famstrip"></div>' : ''}
+    <div class="fam-strip" id="famstrip"></div>
     ${p.boxes > 0 ? `<button class="btn gift" id="box">🎁 선택 상자 ${p.boxes}개 열기!</button>` : ''}
     <h1 class="logo small">⚫ 오목 별빛 대모험 ⚪</h1>
     ${Object.keys(ART.foe).length ? `<div class="mascots">${['1-2', '3-0', '10-2', '2-2', '4-2'].map((k, i) => ART.foe[k] ? `<span style="--i:${i}">${img(ART.foe[k])}</span>` : '').join('')}<span style="--i:5">${guideFace('base')}</span></div>` : ''}
@@ -363,9 +353,9 @@ SCREENS.home = () => {
       <button class="menu-btn m-on" id="on"><span>🌐</span><b>온라인 대전</b><small>${famState}</small></button>
       <button class="menu-btn m-ach" id="ach"><span>🏆</span><b>업적</b><small>${achN} / ${ACHIEVEMENTS.length}</small></button>
       <button class="menu-btn m-cus" id="cus"><span>🎨</span><b>꾸미기</b><small>캐릭터·돌·바둑판</small></button>
-      <button class="menu-btn m-set" id="set"><span>⚙️</span><b>설정</b><small>소리·가족 코드</small></button>
+      <button class="menu-btn m-set" id="set"><span>⚙️</span><b>설정</b><small>소리·아이디</small></button>
     </div>
-    <button class="btn rec-btn" id="rec">📊 기록 보기 <small>${S.familyCode ? '판마다 가족 기록에 저장돼요' : '이 기기의 기록'}</small></button></div>`;
+    <button class="btn rec-btn" id="rec">📊 기록 보기 <small>판마다 온라인에 저장돼요</small></button></div>`;
   $('#swap').onclick = () => go('profiles');
   $('#adv').onclick = () => go('map');
   $('#two').onclick = () => go('local');
@@ -375,21 +365,20 @@ SCREENS.home = () => {
   $('#cus').onclick = () => go('custom');
   $('#set').onclick = () => go('settings');
   if ($('#box')) $('#box').onclick = () => openBox();
-  // 이 링크로 들어온 가족: 접속한 사람 먼저. 누르면 바로 대전 신청
+  // 이 링크로 들어온 사람: 접속한 사람 먼저. 누르면 바로 대전 신청
   const strip = () => {
     const el = $('#famstrip'); if (!el) return;
     const list = online.list();
-    const html = list.length ? `<b class="fs-title">👨‍👩‍👧 가족 대전 — 눌러서 도전!</b><div class="fs-row">${list.map(m => `<button class="fs-m ${m.online ? 'on' : ''}" data-ch="${esc(m.pid)}"><span class="fs-av">${faceOf(m)}<i class="dot ${m.online ? 'on' : ''}"></i></span><small>${esc(m.name)}</small></button>`).join('')}</div>`
-      : `<b class="fs-title">👨‍👩‍👧 가족 대전</b><small class="fs-empty">${online.state === 'on' ? '다른 기기에서 이 링크를 열면 여기에 바로 나타나요' : '연결 중…'}</small>`;
+    const html = list.length ? `<b class="fs-title">🌐 온라인 대전 — 눌러서 도전!</b><div class="fs-row">${list.map(m => `<button class="fs-m ${m.online ? 'on' : ''}" data-ch="${esc(m.pid)}"><span class="fs-av">${faceOf(m)}<i class="dot ${m.online ? 'on' : ''}"></i></span><small>${esc(m.name)}</small></button>`).join('')}</div>`
+      : `<b class="fs-title">🌐 온라인 대전</b><small class="fs-empty">${online.state === 'on' ? '다른 기기에서 이 링크를 열면 여기에 바로 나타나요' : '연결 중…'}</small>`;
     if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
   };
   strip();
   if ($('#famstrip')) $('#famstrip').onclick = e => { const b = e.target.closest('[data-ch]'); if (b) challenge(b.dataset.ch); };
   if ($('#nm2ok')) $('#nm2ok').onclick = () => { const v = $('#nm2').value.trim(); if (!v) { $('#nm2').focus(); return; } p.name = v.slice(0, 8); delete p.autoName; save(); online.publishProfile(p); toast(`반가워요, ${esc(p.name)}!`); go('home'); };
-  if ($('#mine')) $('#mine').onclick = () => go('profiles');
   if ($('#haveid')) $('#haveid').onclick = () => showLogin();
   if ($('#mkid')) $('#mkid').onclick = () => showCreateAccount();
-  const off = online.on('members', () => { if (cur === 'home') { strip(); const el = $('#on small'); if (el && S.familyCode) el.innerHTML = online.state === 'on' ? `<span class="dot on"></span>${online.list().filter(m => m.online).length}명 접속 중` : '연결 중…'; } });
+  const off = online.on('members', () => { if (cur === 'home') { strip(); const el = $('#on small'); if (el) el.innerHTML = online.state === 'on' ? `<span class="dot on"></span>${online.list().filter(m => m.online).length}명 접속 중` : '연결 중…'; } });
   const off2 = online.on('state', () => online.emit('members'));
   cleanups.push(off, off2);
 };
@@ -856,7 +845,6 @@ function processResult(g, ctx, outcome, r) {
 
 // ---------------- 한 판 기록(파이어베이스)
 function syncLine() {
-  if (!S.familyCode) return '☁️ 가족 코드를 넣으면 기록이 파이어베이스에 저장돼요';
   const st = { on: '<span class="dot on"></span>기록 저장 중', connecting: '<span class="dot"></span>연결 중…', offline: '<span class="dot"></span>인터넷이 끊겨서 이 기기에 모아 두는 중', error: '<span class="dot"></span>연결 실패 (잠시 뒤 다시 시도)', off: '<span class="dot"></span>꺼짐' }[sync.state] || '';
   const last = sync.lastOk ? ` · 마지막 저장 ${new Date(sync.lastOk).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}` : '';
   const wait = (S.outbox || []).length ? ` · 올릴 기록 ${S.outbox.length}판` : '';
@@ -1072,16 +1060,6 @@ SCREENS.local = () => {
 let inviteModal = null;
 SCREENS.lobby = () => {
   const p = P(); sound.bgm('title'); homeScene();
-  if (!S.familyCode) {
-    app.innerHTML = `<div class="panel"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>🌐 가족 대전실</h2><span></span></div>
-      <p>가족 코드를 넣으면 같은 코드를 가진 사람끼리만 서로 보이고 대전할 수 있어요.</p>
-      <label class="field">가족 코드<input id="fc" placeholder="받은 링크에 들어 있어요" autocomplete="off"></label>
-      <div class="row"><button class="btn" id="mk">새 가족 코드 만들기</button><button class="btn primary" id="ok">들어가기</button></div></div>`;
-    $('#back').onclick = () => go('home');
-    $('#mk').onclick = () => { $('#fc').value = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join(''); };
-    $('#ok').onclick = () => { const v = $('#fc').value.trim(); if (v.length < 4) { toast('4글자 이상 써 주세요'); return; } setFamilyCode(v); connectOnline(); go('lobby'); };
-    return;
-  }
   if (online.state === 'off') connectOnline();
   const render = () => {
     if (cur !== 'lobby') return;
@@ -1093,8 +1071,8 @@ SCREENS.lobby = () => {
     const lobHtml = `
       <div class="me-card glass small"><span class="av-big">${avatarOf(p)}</span><div class="me-info"><b>${esc(p.name)}</b> ${titleBadge(p)}<div>${tierBadge(p.rating.step, p.rating.r)}</div></div>
         <label class="check"><input type="checkbox" id="noinv" ${S.settings.noInvites ? '' : 'checked'}> 신청 받기</label></div>
-      <div class="conn">${st} · 가족 코드 <b>${esc(S.familyCode)}</b> · 가족 ${list.length}명 (접속 ${onN}명)</div>
-      <p class="hint-text lobby-tip">이 링크로 들어온 가족이 모두 보여요. 이름을 눌러 도전해요! 접속하지 않은 사람에게는 📮 도전장을 남길 수 있어요.</p>
+      <div class="conn">${st} · 지금 접속 <b>${onN}명</b></div>
+      <p class="hint-text lobby-tip">이 링크로 들어온 사람이 모두 보여요. 이름을 눌러 도전해요! 접속하지 않은 사람에게는 📮 도전장을 남길 수 있어요.</p>
       <div class="members">${list.length ? list.map(m => `<button class="member ${m.online ? '' : 'off'}" data-ch="${esc(m.pid)}">
           <span class="av-mid">${faceOf(m)}</span>
           <div class="m-info"><b>${esc(m.name)}</b> <span class="lv-badge">Lv.${+m.level || 1}</span><div>${tierBadge(+m.step || 0, +m.r || 1000)}</div><small>${m.online ? statusTxt(m.s) : `⚪ 접속 안 함${m.ts ? ' · ' + ago(m.ts) + ' 다녀감' : ''}`}</small></div>
@@ -1104,19 +1082,19 @@ SCREENS.lobby = () => {
     render.last = lobHtml; $('#lob').innerHTML = lobHtml;
     const ni = $('#noinv'); if (ni) ni.onchange = () => { S.settings.noInvites = !ni.checked; save(); online.setStatus(S.settings.noInvites ? 'busy' : 'idle'); };
   };
-  app.innerHTML = `<div class="panel lobby"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>🌐 가족 대전실</h2><button class="btn-icon" id="share" title="링크 공유">🔗</button></div>
+  app.innerHTML = `<div class="panel lobby"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>🌐 온라인 대전실</h2><button class="btn-icon" id="share" title="링크 공유">🔗</button></div>
     <div id="lob"></div>
-    <p class="hint-text">온라인 대전은 구글 파이어베이스로 연결돼요. 가족 코드를 아는 사람만 서로 보여요.</p></div>`;
+    <p class="hint-text">온라인 대전은 구글 파이어베이스로 연결돼요. 이 링크로 들어온 사람끼리 서로 보이고 대전할 수 있어요.</p></div>`;
   $('#back').onclick = () => go('home');
   $('#share').onclick = shareLink;
   app.addEventListener('click', e => { const b = e.target.closest('[data-ch]'); if (b) challenge(b.dataset.ch); });
   cleanups.push(online.on('members', render), online.on('state', render));
   render();
 };
-function familyLink() { return `${location.origin}${location.pathname}?f=${encodeURIComponent(S.familyCode)}`; }
+function familyLink() { return `${location.origin}${location.pathname}`; }
 async function shareLink() {
   const url = familyLink();
-  try { if (navigator.share) { await navigator.share({ title: '오목 별빛 대모험', text: '가족 대전실로 와요!', url }); return; } } catch (e) {}
+  try { if (navigator.share) { await navigator.share({ title: '오목 별빛 대모험', text: '오목 별빛 대모험에서 같이 오목 둬요!', url }); return; } } catch (e) {}
   try { await navigator.clipboard.writeText(url); toast('🔗 링크를 복사했어요!'); } catch (e) { modal(`<p>이 링크를 보내 주세요:</p><input class="copy" value="${esc(url)}" readonly><div class="row"><button class="btn" data-v="ok">닫기</button></div>`); }
 }
 const canAsk = m => m && m.online && (m.s === 'idle' || m.s === 'adventure');
@@ -1317,7 +1295,7 @@ SCREENS.custom = () => {
 // ---------------- 기록 보기 (아이별 대국 기록·승률·날짜별 판 수)
 SCREENS.records = async (pid) => {
   homeScene();
-  // 이 기기 프로필 + 파이어베이스에만 있는 가족 프로필
+  // 이 기기에 있는 프로필
   const people = new Map();
   for (const p of profiles()) people.set(p.pid, { pid: p.pid, name: p.name, avatar: p.avatar, photo: myPhoto(p), p });
   for (const r of Object.values(sync.remote)) if (!people.has(r.pid)) { let p = null; try { p = JSON.parse(r.data); } catch (e) {} if (p) people.set(r.pid, { pid: r.pid, name: r.name, avatar: r.avatar, photo: r.photo, p, remote: true }); }
@@ -1339,11 +1317,10 @@ SCREENS.records = async (pid) => {
       <div class="rs-split"><span>🗺️ 모험 ${st.aiGames || 0}판 (${st.aiWins || 0}승)</span><span>👫 둘이 ${st.localGames || 0}판</span><span>🌐 온라인 ${st.onlineGames || 0}판 (${st.onlineWins || 0}승)</span>${draws ? `<span>🤝 비김 ${draws}</span>` : ''}</div>
     </div>
     <h3>📅 최근 2주 동안 둔 판</h3><div class="rec-days" id="rdays"><p class="hint-text">불러오는 중…</p></div>
-    <h3>📜 최근 대국 <small id="rcount"></small></h3><div class="rec-list" id="rlist"><p class="hint-text">${S.familyCode ? '☁️ 가족 기록을 불러오는 중…' : '가족 코드를 넣으면 판마다 기록이 저장돼요.'}</p></div>
+    <h3>📜 최근 대국 <small id="rcount"></small></h3><div class="rec-list" id="rlist"><p class="hint-text">☁️ 기록을 불러오는 중…</p></div>
   </div>`;
   $('#back').onclick = () => go('home');
   app.onclick = e => { const t = e.target.closest('[data-who]'); if (t) go('records', t.dataset.who); };
-  if (!S.familyCode) { $('#rdays').innerHTML = ''; return; }
   let list = [];
   try { list = await Promise.race([loadGames(pid), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 12000))]); }
   catch (e) { if (cur === 'records') $('#rlist').innerHTML = '<p class="hint-text">기록을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.</p>'; return; }
@@ -1391,10 +1368,10 @@ SCREENS.settings = () => {
       <div class="row wrap"><button class="btn" id="s-pw">🔒 비밀번호 바꾸기</button><button class="btn" id="s-acc">아이디 새로 만들기</button><button class="btn" id="s-login">다른 아이디로 들어가기</button></div>`
     : `<p class="sync-line">아이디를 만들면 휴대폰·태블릿·컴퓨터 어디서든 같은 아이디로 들어와 그대로 이어 할 수 있어요</p>
       <div class="row wrap"><button class="btn primary" id="s-acc">🔑 아이디 만들기</button><button class="btn" id="s-login">아이디로 들어가기</button></div>`}
-    <h3>🌐 가족 대전 · ☁️ 기록 저장</h3>
+    <h3>🌐 온라인 대전 · ☁️ 기록 저장</h3>
     <p class="sync-line">${syncLine()}</p>
-    <label class="field">가족 코드<div class="row"><input id="s-fc" value="${esc(S.familyCode || '')}" placeholder="없음"><button class="btn" id="s-fc-ok">저장</button></div></label>
-    ${S.familyCode ? '<button class="btn" id="s-share">🔗 가족에게 보낼 링크</button>' : ''}
+    <p class="hint-text">이 링크로 들어온 사람은 누구나 온라인 대전실에서 서로 보여요.</p>
+    <button class="btn" id="s-share">🔗 친구에게 보낼 링크</button>
     <h3>👤 프로필 (${esc(p.name)})</h3>
     <label class="field">이름 바꾸기<div class="row"><input id="s-nm" maxlength="8" value="${esc(p.name)}"><button class="btn" id="s-nm-ok">저장</button></div></label>
     <div class="row wrap"><button class="btn" id="s-exp">📤 다른 기기로 옮기기</button><button class="btn" id="s-imp">📥 가져오기</button><button class="btn danger" id="s-del">🗑️ 이 프로필 지우기</button></div>
@@ -1411,7 +1388,6 @@ SCREENS.settings = () => {
   $('#s-warn').onchange = e => { st.warn = e.target.checked; save(); };
   $('#s-sad').onchange = e => { st.sadFx = e.target.checked; save(); };
   $('#s-rm').onchange = e => { st.reduceMotion = e.target.checked; save(); homeScene(); };
-  $('#s-fc-ok').onclick = () => { const v = $('#s-fc').value.trim(); setFamilyCode(v || null); online.disconnect(); stopSync(); if (v) { connectOnline(); if (p.account) updateAccount({ fam: S.familyCode }).catch(() => {}); } toast('저장했어요'); go('settings'); };
   const offSync = sync.on('state', () => { const el = $('.sync-line'); if (el) el.innerHTML = syncLine(); }); cleanups.push(offSync);
   if ($('#s-share')) $('#s-share').onclick = shareLink;
   $('#s-nm-ok').onclick = () => { const v = $('#s-nm').value.trim(); if (!v) return; p.name = v.slice(0, 8); save(); online.publishProfile(p); toast('이름을 바꿨어요'); };
@@ -1426,12 +1402,12 @@ SCREENS.settings = () => {
   };
   $('#s-del').onclick = async () => {
     const v = await modal(`<p class="big-q">${esc(p.name)} 프로필을 지울까요?</p><p class="hint-text">레벨·별·업적이 사라지고 되돌릴 수 없어요.</p>
-      <div class="col">${S.familyCode ? '<button class="btn" data-v="here">📱 이 기기에서만 지우기<br><small>가족 기록(파이어베이스)에는 남아요</small></button><button class="btn danger" data-v="all">🗑️ 가족 기록까지 모두 지우기</button>' : '<button class="btn danger" data-v="here">🗑️ 지우기</button>'}<button class="btn" data-v="no">취소</button></div>`).done;
+      <div class="col"><button class="btn" data-v="here">📱 이 기기에서만 지우기<br><small>온라인 기록(파이어베이스)에는 남아요</small></button><button class="btn danger" data-v="all">🗑️ 온라인 기록까지 모두 지우기</button><button class="btn" data-v="no">취소</button></div>`).done;
     if (v !== 'here' && v !== 'all') return;
-    if (v === 'all' && !(await confirmBox('정말 모든 기기와 가족 기록에서 지울까요?', '모두 지우기', '취소'))) return;
+    if (v === 'all' && !(await confirmBox('정말 모든 기기와 온라인 기록에서 지울까요?', '모두 지우기', '취소'))) return;
     online.disconnect();
-    if (v === 'all') { try { await deleteRemote(p.pid); } catch (e) { toast('가족 기록은 인터넷이 연결되면 다시 지워 주세요'); } }
-    deleteProfile(p.pid); go(profiles().length || S.familyCode ? 'profiles' : 'create');
+    if (v === 'all') { try { await deleteRemote(p.pid); } catch (e) { toast('온라인 기록은 인터넷이 연결되면 다시 지워 주세요'); } }
+    deleteProfile(p.pid); go(profiles().length ? 'profiles' : 'create');
   };
   $('#s-log').onclick = showChangelog;
   $('#s-acc').onclick = () => showCreateAccount();
