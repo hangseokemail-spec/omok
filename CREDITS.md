@@ -10,8 +10,8 @@
 - Kenney, Music Jingles — https://kenney.nl/assets/music-jingles
 
 ## 캐릭터 그림
-- 프로필 캐릭터 21종, 모험 상대 30종, 월드 보스 10종, 거북이 선생님 "느리" — ChatGPT 이미지 생성으로 직접 만든 그림
-  (투명 배경 시트를 `tools/import-art.py`로 잘라 WebP로 변환, `assets/img/`)
+- 프로필 캐릭터 21종, 모험 상대 30종, 월드 보스 10종, 거북이 선생님 "느리" — v1.9.0부터 힉스필드(Higgsfield) 이미지 생성(Nano Banana 2)으로 직접 만든 그림 (v1.1~1.8은 ChatGPT 이미지 생성)
+  (흰 배경 낱장을 `tools/import-art.py`로 배경을 지우고 WebP로 변환, `assets/img/`)
 
 ## 글꼴
 - 배달의민족 주아체 (BM JUA), SIL Open Font License 1.1 — `fonts/jua/OFL.txt`
