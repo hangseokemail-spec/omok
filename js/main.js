@@ -505,7 +505,7 @@ SCREENS.game = () => {
   const g = G, ctx = gctx, p = P();
   const sc = setScene(ctx.sceneId);
   const st = p.stats; st.scenes = st.scenes || []; if (!st.scenes.includes(sc.id)) { st.scenes.push(sc.id); save(); }
-  sound.bgm(ctx.info?.boss ? 'park' : sc.bgm);
+  sound.bgm(ctx.info?.boss ? 'boss' : ctx.mode === 'online' ? 'duel' : sc.bgm);
   if (ctx.mode !== 'online') online.setStatus(S.settings.noInvites ? 'busy' : 'adventure'); // 모험·둘이 하기 중에도 신청은 받는다
   playT0 = Date.now();
   const pl = c => g.players[c];

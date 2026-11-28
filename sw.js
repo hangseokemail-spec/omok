@@ -1,5 +1,5 @@
 // 오프라인에서도 혼자 하기·둘이 하기가 되도록 캐시. 온라인이면 항상 새 버전을 먼저 받는다.
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 const CACHE = 'omok-' + VERSION;
 const CORE = ['./', 'index.html', 'css/style.css', 'fonts/jua/jua.css', 'manifest.webmanifest', 'icons/icon-192.png',
   'js/main.js', 'js/version.js', 'js/store.js', 'js/data.js', 'js/audio.js', 'js/scenes.js', 'js/fx.js', 'js/boardview.js', 'js/game.js',

@@ -1,7 +1,11 @@
 # 만든 사람들 / 사용한 자료
 
+## 음악 (수노 Suno로 직접 만든 곡, 연주곡)
+- v1.10.0 새로 만든 곡: "오목 별빛 대모험 메인 테마"(첫 화면 `title`), "오목 별빛 대모험 보스 대결"(보스 `boss`)
+- 다른 게임용으로 만든 수노 곡 재사용(구글 드라이브 AI › 음악 및 목소리): 블록팡 "꽃밭 마을"(`flower`), "반짝 바닷가"(`beach`), "달콤 과자 나라"(`candy`), "포근 눈나라"(`snowland`), "꿈나라 별나라"(`dream`) / 칠교 "섬 모험 지도"(모험 지도 `map`), "퍼즐 생각 시간"(`think`), "스피드 대전 2"(온라인 대전 `duel`)
+
 ## 음악 (CC0 — 퍼블릭 도메인)
-- MintoDog, "For Puzzle Game" 모음 — Cozy Puzzle Title / Stage Select / In-Game 1·2·3 / Jingle & Result, Magic Puzzle In-Game 1, Sci-fi Puzzle Stage Select — https://opengameart.org/content/for-puzzle-game-mintodogs-music
+- MintoDog, "For Puzzle Game" 모음 — In-Game 1·2·3 / Jingle & Result, Magic Puzzle In-Game 1, Sci-fi Puzzle Stage Select — https://opengameart.org/content/for-puzzle-game-mintodogs-music
 - MintoDog, "Amusement park Stage" — https://opengameart.org/content/amusement-park-stage
 
 ## 효과음 (CC0)
