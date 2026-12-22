@@ -335,7 +335,7 @@ SCREENS.home = () => {
   const next = nextStage(p), achN = Object.keys(p.achievements).length;
   const famState = online.state === 'on' ? `<span class="dot on"></span>${online.list().filter(m => m.online).length}명 접속 중` : '<span class="dot"></span>연결 중…';
   app.innerHTML = `<div class="home">
-    <div class="me-card glass">
+    <div class="home-me"><div class="me-card glass">
       <button class="av-big nosnd" id="swap" title="프로필 바꾸기">${avatarOf(p)}</button>
       <div class="me-info"><b class="me-name">${esc(p.name)}</b> ${titleBadge(p)}${xpBar(p)}<div class="me-sub">${tierBadge(p.rating.step, p.rating.r)} · 📅 도장 ${p.days.length}개</div></div>
     </div>
@@ -345,8 +345,8 @@ SCREENS.home = () => {
       : !p.account ? `<button class="acc-hint glass" id="mkid">🔑 <b>아이디 만들기</b> <small>— 어떤 기기에서든 이 기록 그대로 이어 해요</small></button>` : ''}
     <div class="fam-strip" id="famstrip"></div>
     ${p.boxes > 0 ? `<button class="btn gift" id="box">🎁 선택 상자 ${p.boxes}개 열기!</button>` : ''}
-    <h1 class="logo small">⚫ 오목 별빛 대모험 ⚪</h1>
-    ${Object.keys(ART.foe).length ? `<div class="mascots">${['1-2', '3-0', '10-2', '2-2', '4-2'].map((k, i) => ART.foe[k] ? `<span style="--i:${i}">${img(ART.foe[k])}</span>` : '').join('')}<span style="--i:5">${guideFace('base')}</span></div>` : ''}
+    </div><div class="home-title"><h1 class="logo small">⚫ 오목 별빛 대모험 ⚪</h1>
+    ${Object.keys(ART.foe).length ? `<div class="mascots">${['1-2', '3-0', '10-2', '2-2', '4-2'].map((k, i) => ART.foe[k] ? `<span style="--i:${i}">${img(ART.foe[k])}</span>` : '').join('')}<span style="--i:5">${guideFace('base')}</span></div>` : ''}</div>
     <div class="menu-grid">
       <button class="menu-btn m-adv" id="adv"><span>🗺️</span><b>모험</b><small>${next}단계 도전!</small></button>
       <button class="menu-btn m-two" id="two"><span>👫</span><b>둘이 하기</b><small>한 기기에서 같이</small></button>
