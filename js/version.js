@@ -1,7 +1,12 @@
 // 버전 정보 — 업데이트할 때마다 여기와 sw.js의 VERSION을 함께 올린다.
-export const VERSION = '1.10.0';
-export const BUILD_DATE = '2026-11-28';
+export const VERSION = '1.10.1';
+export const BUILD_DATE = '2026-12-23';
 export const CHANGELOG = [
+  {
+    v: '1.10.1', date: '2026-12-23', items: [
+      '아이패드를 가로로 놓으면 첫 화면이 화면을 꽉 채워요 — 왼쪽은 나와 친구, 오른쪽은 큰 놀이 단추',
+    ],
+  },
   {
     v: '1.10.0', date: '2026-11-28', items: [
       '🎵 새 노래: 오목 별빛 대모험 메인 테마(첫 화면)와 보스 대결 음악을 새로 만들었어요',

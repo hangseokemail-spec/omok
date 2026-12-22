@@ -537,3 +537,22 @@ body { background: #fff4e6; }
 .board-canvas { border-radius: 16px; box-shadow: 0 0 0 2.5px var(--line), 0 6px 0 rgba(107, 85, 69, .25), 0 12px 28px rgba(74, 58, 49, .18); }
 .fam-strip { background: var(--glass); border: 2px solid var(--line); border-radius: var(--wob); box-shadow: 0 4px 0 var(--line-soft); }
 .fs-m { border: 1.5px solid var(--line-soft); }
+
+/* 홈: 아이패드 가로·PC — 왼쪽은 나와 온라인 친구, 오른쪽은 놀이 고르기. 세로로 남는 높이는 놀이 단추가 나눠 갖는다 */
+@media (min-width: 1000px) and (min-height: 600px) and (orientation: landscape) {
+  .screen-home .home { max-width: 1240px; min-height: 100%; display: grid; grid-template-columns: minmax(320px, 1fr) minmax(0, 2fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px 24px; align-items: stretch; }
+  .screen-home .home-title { grid-column: 1 / -1; grid-row: 1; }
+  .screen-home .home-title .logo { font-size: 44px; }
+  .screen-home .home-me { grid-column: 1; grid-row: 2 / span 2; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+  .screen-home .home-me > * { max-width: none; width: auto; margin: 0; }
+  .screen-home .me-card { flex-direction: column; text-align: center; padding: 22px 18px; }
+  .screen-home .me-card .av-big { font-size: 120px; }
+  .screen-home .me-card .me-info { width: 100%; flex: none; }
+  .screen-home .fam-strip { flex: 1; }
+  .screen-home .fam-strip .fs-row { flex-wrap: wrap; }
+  .screen-home .menu-grid { grid-column: 2; grid-row: 2; grid-auto-rows: 1fr; gap: 16px; }
+  .screen-home .menu-btn span { font-size: 72px; }
+  .screen-home .menu-btn b { font-size: 30px; }
+  .screen-home .menu-btn small { font-size: 18px; }
+  .screen-home .rec-btn { grid-column: 2; grid-row: 3; max-width: none; width: 100%; margin: 0; }
+}
