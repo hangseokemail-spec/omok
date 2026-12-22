@@ -47,12 +47,26 @@ function makeParticles(spec) {
   return out;
 }
 
+// 아이패드·아이폰 홈 화면 앱은 맨 위에 불투명한 고정 막대가 없으면 위쪽 화면을 흐리게 덮는다.
+// 무대 하늘의 첫 색으로 얇은 띠를 두어 막는다(홈 화면 앱에서만).
+function topEdge(sky) {
+  if (!navigator.standalone) return;
+  let e = document.getElementById('top-edge');
+  if (!e) {
+    e = document.createElement('i'); e.id = 'top-edge'; e.setAttribute('aria-hidden', 'true');
+    e.style.cssText = 'position:fixed;top:0;left:0;right:0;height:12px;z-index:2;pointer-events:none';
+    document.body.appendChild(e);
+  }
+  e.style.backgroundColor = (String(sky).match(/#[0-9a-f]{3,8}|rgb\([^)]*\)/i) || ['#cdeaff'])[0];
+}
+
 export function setScene(id, opts = {}) {
   const sc = sceneById(id);
   cur = sc; sadOn = false;
   root.className = 'scene' + (sc.dark ? ' dark' : '') + (opts.calm ? ' calm' : '');
   root.innerHTML = '';
   const sky = document.createElement('div'); sky.className = 'sky'; sky.style.background = sc.sky; root.appendChild(sky);
+  topEdge(sc.sky);
   if (sc.rainbow) root.insertAdjacentHTML('beforeend', '<div class="rainbow-arc"></div>');
   if (sc.roof) root.insertAdjacentHTML('beforeend', `<svg class="roof" viewBox="0 0 400 60" preserveAspectRatio="none"><path d="M0 60 Q40 18 90 22 L310 22 Q360 18 400 60 Z" fill="rgba(40,30,30,.55)"/><rect x="80" y="22" width="240" height="6" fill="rgba(20,10,10,.5)"/></svg>`);
   if (sc.city) {

@@ -1,7 +1,13 @@
 // 버전 정보 — 업데이트할 때마다 여기와 sw.js의 VERSION을 함께 올린다.
-export const VERSION = '1.10.0';
-export const BUILD_DATE = '2026-11-28';
+export const VERSION = '1.10.1';
+export const BUILD_DATE = '2026-12-22';
 export const CHANGELOG = [
+  {
+    v: '1.10.1', date: '2026-12-22', items: [
+      '홈 화면 앱으로 열 때 맨 위가 흐리게 보이던 것 고침',
+      '작은 휴대폰에서 버전 글자가 단추를 가리지 않게',
+    ],
+  },
   {
     v: '1.10.0', date: '2026-11-28', items: [
       '🎵 새 노래: 오목 별빛 대모험 메인 테마(첫 화면)와 보스 대결 음악을 새로 만들었어요',
