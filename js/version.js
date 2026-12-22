@@ -1,11 +1,16 @@
 // 버전 정보 — 업데이트할 때마다 여기와 sw.js의 VERSION을 함께 올린다.
-export const VERSION = '1.10.1';
-export const BUILD_DATE = '2026-12-22';
+export const VERSION = '1.10.2';
+export const BUILD_DATE = '2026-12-23';
 export const CHANGELOG = [
   {
-    v: '1.10.1', date: '2026-12-22', items: [
+    v: '1.10.2', date: '2026-12-23', items: [
       '홈 화면 앱으로 열 때 맨 위가 흐리게 보이던 것 고침',
       '작은 휴대폰에서 버전 글자가 단추를 가리지 않게',
+    ],
+  },
+  {
+    v: '1.10.1', date: '2026-12-23', items: [
+      '아이패드를 가로로 놓으면 첫 화면이 화면을 꽉 채워요 — 왼쪽은 나와 친구, 오른쪽은 큰 놀이 단추',
     ],
   },
   {
