@@ -1,7 +1,14 @@
 // 버전 정보 — 업데이트할 때마다 여기와 sw.js의 VERSION을 함께 올린다.
-export const VERSION = '1.10.2';
-export const BUILD_DATE = '2026-12-23';
+export const VERSION = '1.11.0';
+export const BUILD_DATE = '2026-12-24';
 export const CHANGELOG = [
+  {
+    v: '1.11.0', date: '2026-12-24', items: [
+      '첫 화면이 커다란 바둑판으로 바뀌었어요. 바둑돌 하나가 한 단계이고, 누르면 바로 도전할 수 있어요',
+      '분홍 단추를 누르면 다음 단계를 바로 시작해요',
+      '모은 별, 도장, 급수, 업적은 모두 그대로 있어요',
+    ],
+  },
   {
     v: '1.10.2', date: '2026-12-23', items: [
       '홈 화면 앱으로 열 때 맨 위가 흐리게 보이던 것 고침',
