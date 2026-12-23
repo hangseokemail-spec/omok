@@ -333,29 +333,42 @@ SCREENS.home = () => {
   sound.bgm('title');
   rollSeason(p);
   const next = nextStage(p), achN = Object.keys(p.achievements).length;
-  const famState = online.state === 'on' ? `<span class="dot on"></span>${online.list().filter(m => m.online).length}명 접속 중` : '<span class="dot"></span>연결 중…';
-  app.innerHTML = `<div class="home">
-    <div class="home-me"><div class="me-card glass">
-      <button class="av-big nosnd" id="swap" title="프로필 바꾸기">${avatarOf(p)}</button>
-      <div class="me-info"><b class="me-name">${esc(p.name)}</b> ${titleBadge(p)}${xpBar(p)}<div class="me-sub">${tierBadge(p.rating.step, p.rating.r)} · 📅 도장 ${p.days.length}개</div></div>
+  const wn = Math.ceil(next / 10), world = WORLDS[wn - 1], base = (wn - 1) * 10, ni = stageInfo(next);
+  // 돌 열 개의 자리: 검은 돌 다섯, 흰 돌 다섯이 저마다 오목 한 줄 (9×9 칸)
+  const SPOTS = [[2, 7], [3, 7], [4, 7], [5, 7], [6, 7], [7, 6], [6, 5], [5, 4], [4, 3], [3, 2]];
+  const famState = () => online.state === 'on' ? `${online.list().filter(m => m.online).length}명 접속 중` : '연결 중';
+  const glyph = {
+    cus: '<path d="M16 4a12 12 0 1 0 0 24c2.4 0 3-1.6 2.2-3.2-.9-1.900.3-3.800 2.500-3.800H24a4 4 0 0 0 4-4C28 9.500 22.600 4 16 4Z"/><circle cx="10" cy="15" r="1.700"/><circle cx="14.500" cy="9.800" r="1.700"/><circle cx="21" cy="10.800" r="1.700"/>',
+    ach: '<path d="M10 5h12v7a6 6 0 0 1-12 0Z"/><path d="M10 7H5c0 5 2 7 5.500 7M22 7h5c0 5-2 7-5.500 7M16 18v5M11 27h10M13 27c0-2.500 1-4 3-4s3 1.500 3 4"/>',
+    rec: '<path d="M6 26V17M13 26V11M20 26v-6M27 26V6"/>',
+    set: '<path d="M5 10h13M24 10h3M5 22h3M14 22h13"/><circle cx="21" cy="10" r="3"/><circle cx="11" cy="22" r="3"/>' };
+  const g = k => `<svg viewBox="0 0 32 32" aria-hidden="true">${glyph[k]}</svg>`;
+  app.innerHTML = `<div class="home hb">
+    <div class="hb-board" aria-label="${esc(world.name)} 지도">
+      <svg class="hb-lines" viewBox="0 0 90 90" aria-hidden="true">${Array.from({ length: 9 }, (_, i) => `<path d="M5 ${i * 10 + 5}H85M${i * 10 + 5} 5V85"/>`).join('')}<circle cx="25" cy="25" r=".9"/><circle cx="65" cy="25" r=".9"/><circle cx="45" cy="45" r=".9"/><circle cx="25" cy="65" r=".9"/><circle cx="65" cy="65" r=".9"/></svg>
+      ${SPOTS.map(([x, y], i) => { const n = base + i + 1, f = stageInfo(n), st = p.stages[n]?.stars || 0, ok = stagePlayable(p, n);
+        return `<button class="hb-st ${i < 5 ? 'k' : 'w'} ${f.boss ? 'boss' : ''} ${ok ? '' : 'far'} ${n === next ? 'now' : ''}" data-n="${n}" style="--x:${x};--y:${y};--i:${i}" aria-label="${n}단계 ${esc(f.foe.name)}">${ok || f.boss ? foeFace(f.foe) : `<em>${n}</em>`}${st ? `<i>${'★'.repeat(st)}</i>` : ''}</button>`; }).join('')}
+      <button class="hb-me nosnd" id="swap" title="프로필 바꾸기">${avatarOf(p)}</button>
+      <div class="hb-world"><b>${esc(world.name)}</b><button id="adv">다른 세계 보기</button></div>
     </div>
-    ${p.autoName ? `<div class="name-card glass"><span>내 이름 <b>${esc(p.name)}</b> (자동으로 지었어요)</span><input id="nm2" maxlength="8" placeholder="진짜 이름이나 별명" autocomplete="off"><button class="btn small primary" id="nm2ok">정하기</button>
-      <button class="btn small" id="haveid">🔑 아이디가 있어요</button>
-</div>`
-      : !p.account ? `<button class="acc-hint glass" id="mkid">🔑 <b>아이디 만들기</b> <small>— 어떤 기기에서든 이 기록 그대로 이어 해요</small></button>` : ''}
-    <div class="fam-strip" id="famstrip"></div>
-    ${p.boxes > 0 ? `<button class="btn gift" id="box">🎁 선택 상자 ${p.boxes}개 열기!</button>` : ''}
-    </div><div class="home-title"><h1 class="logo small">⚫ 오목 별빛 대모험 ⚪</h1>
-    ${Object.keys(ART.foe).length ? `<div class="mascots">${['1-2', '3-0', '10-2', '2-2', '4-2'].map((k, i) => ART.foe[k] ? `<span style="--i:${i}">${img(ART.foe[k])}</span>` : '').join('')}<span style="--i:5">${guideFace('base')}</span></div>` : ''}</div>
-    <div class="menu-grid">
-      <button class="menu-btn m-adv" id="adv"><span>🗺️</span><b>모험</b><small>${next}단계 도전!</small></button>
-      <button class="menu-btn m-two" id="two"><span>👫</span><b>둘이 하기</b><small>한 기기에서 같이</small></button>
-      <button class="menu-btn m-on" id="on"><span>🌐</span><b>온라인 대전</b><small>${famState}</small></button>
-      <button class="menu-btn m-ach" id="ach"><span>🏆</span><b>업적</b><small>${achN} / ${ACHIEVEMENTS.length}</small></button>
-      <button class="menu-btn m-cus" id="cus"><span>🎨</span><b>꾸미기</b><small>캐릭터·돌·바둑판</small></button>
-      <button class="menu-btn m-set" id="set"><span>⚙️</span><b>설정</b><small>소리·아이디</small></button>
-    </div>
-    <button class="btn rec-btn" id="rec">📊 기록 보기 <small>판마다 온라인에 저장돼요</small></button></div>`;
+    <div class="hb-side">
+      <h1>오목 별빛<br>대모험</h1>
+      <div class="hb-who"><b>${esc(p.name)}</b><span>레벨 ${p.level}, ${tierOf(p.rating.step).label.replace(/^[^가-힣]+/, '').replace(/\s*★/, '')} 등급</span>${xpBar(p)}
+        ${p.autoName ? `<div class="hb-link"><button id="nmopen">이름 정하기</button><button id="haveid">아이디가 있어요</button></div><div class="hb-name" hidden><input id="nm2" maxlength="8" placeholder="진짜 이름이나 별명" autocomplete="off"><button id="nm2ok">정하기</button></div>` : !p.account ? `<div class="hb-link"><button id="mkid">아이디 만들고 어디서나 이어 하기</button></div>` : ''}</div>
+      <button class="hb-go" id="go1"><span>${foeFace(ni.foe)}</span><b>${next}단계 시작</b><small>상대는 ${esc(ni.foe.name)}</small></button>
+      ${p.boxes > 0 ? `<button class="hb-box" id="box">선택 상자 ${p.boxes}개 열기</button>` : ''}
+      <div class="hb-vs">
+        <button id="two"><span class="duo">${avatarOf(p)}${avFace(p.avatar === '🐶' ? '🐰' : '🐶')}</span><b>둘이 하기</b><small>한 기기에서 같이</small></button>
+        <div class="hb-on"><button id="on"><b>온라인 대전</b><small>${famState()}</small></button><div id="famstrip"></div></div>
+      </div>
+      <div class="hb-more">
+        <button id="cus"><span class="k">${g('cus')}</span>꾸미기</button><button id="ach"><span class="w">${g('ach')}</span>업적</button>
+        <button id="rec"><span class="k">${g('rec')}</span>기록</button><button id="set"><span class="w">${g('set')}</span>설정</button>
+      </div>
+    </div></div>`;
+  $('.hb-board').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; const n = +b.dataset.n; if (!stagePlayable(p, n)) { toast('앞 단계를 먼저 깨요!'); return; } stageModal(n); };
+  $('#go1').onclick = () => stageModal(next);
+  if ($('#nmopen')) $('#nmopen').onclick = () => { $('.hb-name').hidden = false; $('.hb-link').hidden = true; $('#nm2').focus(); };
   $('#swap').onclick = () => go('profiles');
   $('#adv').onclick = () => go('map');
   $('#two').onclick = () => go('local');
@@ -369,8 +382,7 @@ SCREENS.home = () => {
   const strip = () => {
     const el = $('#famstrip'); if (!el) return;
     const list = online.list();
-    const html = list.length ? `<b class="fs-title">🌐 온라인 대전 — 눌러서 도전!</b><div class="fs-row">${list.map(m => `<button class="fs-m ${m.online ? 'on' : ''}" data-ch="${esc(m.pid)}"><span class="fs-av">${faceOf(m)}<i class="dot ${m.online ? 'on' : ''}"></i></span><small>${esc(m.name)}</small></button>`).join('')}</div>`
-      : `<b class="fs-title">🌐 온라인 대전</b><small class="fs-empty">${online.state === 'on' ? '다른 기기에서 이 링크를 열면 여기에 바로 나타나요' : '연결 중…'}</small>`;
+    const html = [...list].sort((a, b) => !!b.online - !!a.online).slice(0, 3).map(m => `<button class="hb-f ${m.online ? 'on' : ''}" data-ch="${esc(m.pid)}" title="${esc(m.name)}에게 대전 신청">${faceOf(m)}<small>${esc(m.name)}</small></button>`).join('') || `<small class="hb-none">${online.state === 'on' ? '다른 기기에서 열면 여기에 나타나요' : ''}</small>`;
     if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
   };
   strip();
@@ -378,7 +390,7 @@ SCREENS.home = () => {
   if ($('#nm2ok')) $('#nm2ok').onclick = () => { const v = $('#nm2').value.trim(); if (!v) { $('#nm2').focus(); return; } p.name = v.slice(0, 8); delete p.autoName; save(); online.publishProfile(p); toast(`반가워요, ${esc(p.name)}!`); go('home'); };
   if ($('#haveid')) $('#haveid').onclick = () => showLogin();
   if ($('#mkid')) $('#mkid').onclick = () => showCreateAccount();
-  const off = online.on('members', () => { if (cur === 'home') { strip(); const el = $('#on small'); if (el) el.innerHTML = online.state === 'on' ? `<span class="dot on"></span>${online.list().filter(m => m.online).length}명 접속 중` : '연결 중…'; } });
+  const off = online.on('members', () => { if (cur === 'home') { strip(); const el = $('#on small'); if (el) el.textContent = famState(); } });
   const off2 = online.on('state', () => online.emit('members'));
   cleanups.push(off, off2);
 };
