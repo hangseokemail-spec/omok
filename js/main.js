@@ -24,6 +24,7 @@ import { sync, startSync, stopSync, logGame, loadGames, deleteRemote, pushSoon }
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const josa = (w, a, b) => { const c = String(w).trim().charCodeAt(String(w).trim().length - 1) - 0xac00; return w + (c >= 0 && c < 11172 && c % 28 ? a : b); }; // 받침에 맞는 토씨
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const app = $('#app');
 let warnTurn = 0;
@@ -179,7 +180,7 @@ async function applyLogin(res) {
   const p = S.profiles[res.pid];
   p.account = { id: res.id }; delete p.autoName; S.accRoom = S.familyCode;
   setActive(p.pid); touchDay(p); save(); connectOnline(); go('home');
-  sound.play('levelup'); toast(`${guideFace('clap')} <b>${esc(p.name)}</b>(으)로 들어왔어요! 이어서 해요`, 3000);
+  sound.play('levelup'); toast(`${guideFace('clap')} <b>${esc(p.name)}</b>, 다시 만나서 반가워요! 이어서 해요`, 3000);
 }
 // 지금 프로필에 아이디 만들기
 function showCreateAccount() {
@@ -411,7 +412,7 @@ async function openBox() {
     <div class="box-choices">${ch.map((c, i) => `<button class="box-opt" data-v="${i}"><span>${icon(c)}</span><b>${esc(label(c))}</b></button>`).join('')}</div>`, { dismiss: false }).done;
   const c = ch[+v]; unlock(p, c[0], c[1]); p.boxes--; save();
   sound.jingle('achieve'); burst({ n: 60, chars: ['🎁', '✨', '⭐'] });
-  toast(`${icon(c)} ${esc(label(c))}을(를) 얻었어요!`);
+  toast(`${icon(c)} ${esc(josa(label(c), '을', '를'))} 얻었어요!`);
   go('home');
 }
 
@@ -486,6 +487,7 @@ async function stageModal(n, skip) {
   try { await stageModalIn(n, skip); } finally { stageOpen = false; }
 }
 async function stageModalIn(n, skip) {
+  $$('.levelup').forEach(e => e.remove()); // 레벨 업 카드가 교실·단계 창을 덮지 않게
   const p0 = P(), wn0 = Math.ceil(n / 10);
   if (!(p0.lessons || []).includes(wn0) && LESSONS[wn0]) { await showLesson(wn0); p0.lessons = [...(p0.lessons || []), wn0]; save(); }
   const p = P(), info = stageInfo(n), st = p.stages[n]?.stars || 0, L = limitsFor(n);
@@ -665,7 +667,7 @@ function endSpell() { spellNow = null; if (view) { view.onPick = null; view.mark
 function startSpell(k) {
   const g = G; if (!g?.spells || !g.canHumanMove()) return;
   if (spellNow === k) { endSpell(); tip('마법을 거뒀어요', 1200); return; }
-  if (!canCast(g.spells, g.turn, k)) { sound.play('error', { vol: 0.5 }); tip(g.spells.cast ? '한 차례에 마법은 하나! 이제 돌을 놓아요' : `${SPELL_NAME[k]}은 이번 판에 벌써 썼어요`, 2000, 'warn'); return; }
+  if (!canCast(g.spells, g.turn, k)) { sound.play('error', { vol: 0.5 }); tip(g.spells.cast ? '한 차례에 마법은 하나! 이제 돌을 놓아요' : `${josa(SPELL_NAME[k], "은", "는")} 이번 판에 벌써 썼어요`, 2000, 'warn'); return; }
   endSpell(); spellNow = k; sound.play('select');
   $(`.spell[data-sp="${k}"]`)?.classList.add('on');
   const mine = g.b.moves.filter(m => m[2] === g.turn).map(m => [m[0], m[1]]);
@@ -960,9 +962,9 @@ function processResult(g, ctx, outcome, r) {
       p.stats.aiWins++;
       if (info.boss) {
         const wn = info.world.n;
-        if (!p.bosses.includes(wn)) { p.bosses.push(wn); res.others.push(`👑 보스 ${info.foe.emoji} ${info.foe.name}이(가) 친구가 됐어요!`); }
+        if (!p.bosses.includes(wn)) { p.bosses.push(wn); res.others.push(`보스 ${info.foe.emoji} ${josa(info.foe.name, '이', '가')} 친구가 됐어요!`); }
         for (let k = 1; k < 10; k++) { const m = (wn - 1) * 10 + k; if (!stageCleared(p, m)) p.stages[m] = { stars: 0, ...p.stages[m], skipped: true }; }
-        for (const nw of [WORLDS[wn - 1], WORLDS[wn]]) if (nw && unlock(p, 'scene', nw.scene)) res.others.push(`🏞️ 새 무대 '${sceneById(nw.scene).name}'이(가) 열렸어요!`);
+        for (const nw of [WORLDS[wn - 1], WORLDS[wn]]) if (nw && unlock(p, 'scene', nw.scene)) res.others.push(`🏞️ 새 무대: ${sceneById(nw.scene).name}`);
       }
       if (prevStars >= 3) xp = Math.round(xp / 2);
       if (gs.oppFours >= 2) res.stamps.push('대역전!');
@@ -1069,7 +1071,7 @@ function showResult(g, ctx, outcome, sm, winnerName) {
   const others = ctx.mode !== 'local' ? sm.others.map(o => `<div class="res-line">${o}</div>`).join('') : '';
   // 져도 보여 주는 멋진 한 수, 이번에 딴 업적은 창 안의 줄로
   const nice = outcome === 'lose' && sm.best ? `<div class="res-nice">${cutBoard(g.size, g.rocks, g.b.moves.slice(0, sm.best.ply), sm.best.x, sm.best.y)}<p><b>멋진 한 수!</b>${NICE[sm.best.kind]}</p></div>` : '';
-  const achs = ctx.mode !== 'local' ? (sm.ach || []).map(a => `<div class="res-line res-ach"><span>${a.i}</span> 업적 <b>${esc(a.n)}</b>${a.r ? ` 🎁 ${esc(rewardLabel(a.r[0], a.r[1]))}` : ''}</div>`).join('') : '';
+  const achs = ctx.mode !== 'local' ? (sm.ach || []).slice(0, 3).map(a => `<div class="res-line res-ach"><span>${a.i}</span> 업적 <b>${esc(a.n)}</b>${a.r ? ` 🎁 ${esc(rewardLabel(a.r[0], a.r[1]))}` : ''}</div>`).join('') + (sm.ach?.length > 3 ? `<div class="res-line res-ach">업적 ${sm.ach.length - 3}개를 더 땄어요</div>` : '') : '';
   let btns = '';
   if (ctx.mode === 'ai') {
     if (outcome === 'win') btns = `${info.n < 100 ? '<button class="btn primary big" id="r-next">다음 단계 ▶</button>' : ''}<button class="btn" id="r-again">다시 하기</button><button class="btn" id="r-map">🗺️ 지도</button>`;
@@ -1136,6 +1138,7 @@ function levelUpFx(L, rewards, p) {
   burst({ n: 80, chars: ['⭐', '✨', '🌟'], up: true, y: innerHeight * 0.8, spread: 1.2 });
   const t = levelTitle(L);
   const extra = rewards.map(([k, v]) => `🎁 ${esc(rewardLabel(k, v))}`).join('<br>') + (L % 5 === 0 ? '<br>🎁 선택 상자 1개! (처음 화면에서 열어요)' : '') + (L % 10 === 0 ? `<br>🏷️ 새 칭호 '${t.name}'` : '');
+  if (stageOpen) { toast(`<b>Lv.${L}</b> 레벨 업!${extra ? '<br>' + extra : ''}`, 3200); return; }
   const d = document.createElement('div'); d.className = 'levelup';
   d.innerHTML = `<div class="lu-num">Lv.${L}</div><div class="lu-text">레벨 업!</div>${extra ? `<div class="lu-rew">${extra}</div>` : ''}`;
   document.body.appendChild(d); setTimeout(() => d.classList.add('out'), 2600); setTimeout(() => d.remove(), 3100);
@@ -1304,7 +1307,7 @@ async function challengeIn(pid) {
   if (!(canAsk(m))) {
     const why = !m.online ? '지금 접속해 있지 않아요.' : m.s === 'playing' ? '지금 다른 대국 중이에요.' : '지금은 신청을 받지 않아요.';
     const v = await modal(`<div class="stage-head"><span class="foe-big">${faceOf(m)}</span><div><h2>${esc(m.name)}</h2><p>${why}</p></div></div>
-      <p>📮 <b>도전장</b>을 남기면 ${esc(m.name)}가 게임을 열 때 알려 줘요. (3일 동안)</p>
+      <p>📮 <b>도전장</b>을 남기면 ${esc(josa(m.name, '이', '가'))} 게임을 열 때 알려 줘요. (3일 동안)</p>
       <div class="row"><button class="btn" data-v="no">취소</button><button class="btn primary big" data-v="go">📮 도전장 남기기</button></div>`).done;
     if (v !== 'go') return;
     online.sendLetter(pid); p.stats.invitesSent++; save(); sound.play('open');
@@ -1359,7 +1362,7 @@ async function onInvite(inv) {
   const playing = G && !G.over;
   sound.jingle('invite', 1500); sound.play('invite');
   let left = 30;
-  inviteModal = modal(`<div class="waiting"><span class="foe-big pulse">${faceOf(inv.from)}</span><h2>${esc(inv.from.name)}가 대전을 신청했어요!</h2>
+  inviteModal = modal(`<div class="waiting"><span class="foe-big pulse">${faceOf(inv.from)}</span><h2>${esc(josa(inv.from.name, '이', '가'))} 대전을 신청했어요!</h2>
     <p>${inv.mode === 'rank' ? '🏅 랭크전' : '🕊️ 친선전'} · 한 수 ${+inv.speed}초 · ${tierOf(+inv.from.step || 0).label}</p><p><b id="il">${left}</b>초 안에 대답해요</p>${playing ? '<p class="hint-text">수락하면 지금 하던 판은 그만두고 바로 시작해요</p>' : ''}
     <div class="row"><button class="btn" data-v="no">다음에</button><button class="btn primary big" data-v="yes">좋아, 하자!</button></div></div>`, { dismiss: false });
   const timer = setInterval(() => { left--; const el = $('#il', inviteModal?.el); if (el) el.textContent = left; if (left <= 0) inviteModal?.close('no'); }, 1000);
@@ -1419,7 +1422,7 @@ function setupOnlineGame() {
     const tm = $('#turnmsg');
     if (online.state !== 'on') {
       const down = now - (online.downAt || now);
-      if (tm) tm.textContent = `📶 내 인터넷이 끊겼어요. 다시 연결하는 중… (${Math.max(0, Math.round((GONE - down) / 1000))}초)`;
+      if (tm) tm.textContent = `내 인터넷이 끊겼어요. 다시 연결하는 중… (${Math.max(0, Math.round((GONE - down) / 1000))}초)`;
       online.lastSeen[og.oppPid] = now;
       if (down > GONE) g.finish({ winner: 0, reason: 'disconnect' });
       return;

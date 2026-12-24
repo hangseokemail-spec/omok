@@ -124,11 +124,11 @@ export class Game {
     const t0 = performance.now();
     let mv;
     try {
-      mv = await askAI({ type: 'move', state: viewOf(this.ruleState, boardState(this.b, this.rocks)), bans: this.blockedCells(), me: c, stage: this.stage, ease: this.ease, personality: this.personality, seed: (Math.random() * 1e9) | 0 });
+      mv = await askAI({ type: 'move', state: viewOf(this.ruleState, boardState(this.b, this.rocks)), bans: this.blockedCells(), me: c, stage: this.stage, ease: this.ease, rule: this.rule?.kind, personality: this.personality, seed: (Math.random() * 1e9) | 0 });
     } catch (e) { if (gen !== this.gen) return; console.warn(e); }
     if (gen !== this.gen || this.over) return;
     if (mv && !this.legal(mv.x, mv.y, c).ok) { // 먹물에 가린 돌 때문에 못 두는 칸을 골랐으면 판을 다 보고 다시 고른다
-      try { mv = await askAI({ type: 'move', state: boardState(this.b, this.rocks), bans: this.blockedCells(), me: c, stage: this.stage, ease: this.ease, personality: this.personality, seed: (Math.random() * 1e9) | 0 }); } catch (e) { if (gen !== this.gen) return; }
+      try { mv = await askAI({ type: 'move', state: boardState(this.b, this.rocks), bans: this.blockedCells(), me: c, stage: this.stage, ease: this.ease, rule: this.rule?.kind, personality: this.personality, seed: (Math.random() * 1e9) | 0 }); } catch (e) { if (gen !== this.gen) return; }
       if (gen !== this.gen || this.over) return;
     }
     const spent = performance.now() - t0;

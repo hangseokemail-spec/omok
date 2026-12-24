@@ -1,4 +1,5 @@
 // 보스 규칙·마법 오목·무르기 기록·난이도 값: node tests/rules.test.mjs
+import { judgeAbsent } from '../js/online.js';
 import assert from 'node:assert/strict';
 import { createBoard, play, undo, winLineAt, isForbidden, boardState, boardFromState, emptyCount, rng32, BLACK, WHITE, EMPTY } from '../js/engine/core.js';
 import { chooseMove, hint } from '../js/engine/ai.js';
@@ -73,7 +74,7 @@ await t('AI는 세 보스 규칙을 어기지 않는다(보스끼리 끝까지 1
   for (const [n, kind] of Object.entries(STAGE_RULE)) for (let seed = 1; seed <= 6; seed++) {
     const info = stageInfo(+n), b = createBoard(info.size), rnd = rng32(seed * 91 + +n); let r = makeRule(kind, b, seed), c = 1, seen = 0;
     for (let ply = 0; ply < 90; ply++) {
-      const P = { ...paramsForStage(+n, info.foe.personality, rnd()), time: 200 }, bans = bansOf(r, b);
+      const P = { ...paramsForStage(+n, info.foe.personality, rnd(), 0, info.rule), time: 200 }, bans = bansOf(r, b);
       let m = chooseMove(boardFromState(viewOf(r, boardState(b))), c, P, seed * 991 + ply, bans);
       if (!m) break;
       if (bans.length) seen++;
@@ -155,8 +156,28 @@ await t('마법 오목: 마법도 한 번에 하나씩 무를 수 있다', () =>
   assert.equal(g.cast('ice', [9, 9]), null); assert.equal(g.humanCell(9, 9), false); assert.ok(g.humanCell(6, 6)); assert.equal(g.humanCell(9, 9), false); g.over = true;
 });
 await t('단계 난이도: 기준점은 계속 오르고, 비켜 놓는 값은 정해 둔 단계뿐', () => {
-  for (let s = 1; s <= 100; s++) { const d = stagePos(s) - anchorPos(s); if ([20, 69, 79, 89, 99].includes(s)) assert.notEqual(d, 0); else assert.equal(d, 0); }
+  for (let s = 1; s <= 100; s++) { const d = stagePos(s) - anchorPos(s); if ([69, 79, 89, 99].includes(s)) assert.notEqual(d, 0); else assert.equal(d, 0); }
+  assert.notDeepEqual(paramsForStage(20, 'balanced', 0.5, 0, 'ink'), paramsForStage(20, 'balanced', 0.5));
   const P = paramsForStage(1, 'calm', 0.5); assert.equal(P.pBlock4, 1); assert.equal(P.pBlock3, 1);
   assert.ok(paramsForStage(1, 'calm', 0.5, 1.2).mistake >= P.mistake);
 });
+await t('온라인 연결 끊김: 둘이 함께 적어도 먼저 적은 한쪽만 이긴다', () => {
+  const list = [{ k: 'a', t: 'mv', by: 'p1', ts: 1 }, { k: 'c', t: 'dc', by: 'p2', ts: 50 }, { k: 'b', t: 'dc', by: 'p1', ts: 50 }];
+  assert.equal(judgeAbsent(list, 'p1'), 'me'); assert.equal(judgeAbsent(list, 'p2'), 'opp');
+  assert.equal(judgeAbsent([list[2]], 'p1'), 'gone'); assert.equal(judgeAbsent([], 'p1'), null);
+});
+await t('옛 저장 기록: 별·보스·업적·점수·장식이 그대로이고, 잠긴 앞 단계만 열린다', async () => {
+  const old = { pid: 'p1', name: '시험', avatar: '🐰', xp: 77, level: 23, boxes: 2, favScenes: ['snow'],
+    stages: { 1: { stars: 3, wins: 4 }, 2: { stars: 1, wins: 1 }, 10: { stars: 2, wins: 1 }, 20: { stars: 3, wins: 2 } }, bosses: [1, 2],
+    achievements: { first: '2026-12-01' }, unlocked: { stone: ['classic', 'candy'], title: ['새내기'] }, equip: { stone: 'candy' },
+    rating: { r: 1234, games: 31, step: 9, wins: 20, losses: 11 }, stats: { games: 140, wins: 90, blocks4: 55 }, stageLoss: { 21: 2 }, lessons: [1, 2] };
+  const keep = JSON.parse(JSON.stringify(old));
+  globalThis.localStorage = { getItem: () => JSON.stringify({ deviceId: 'd', active: 'p1', settings: { bgm: 0.2 }, profiles: { p1: old } }), setItem() {} };
+  const { S } = await import('../js/store.js'), p = S.profiles.p1;
+  for (const k of ['xp', 'level', 'boxes', 'favScenes', 'bosses', 'achievements', 'stageLoss', 'lessons']) assert.deepEqual(p[k], keep[k]);
+  for (const [n, v] of Object.entries(keep.stages)) assert.deepEqual(p.stages[n], v);
+  for (const k of ['rating', 'stats', 'equip', 'unlocked']) for (const [q, v] of Object.entries(keep[k])) assert.deepEqual(p[k][q], v);
+  assert.equal(p.stages[15].skipped, true); assert.equal(p.stages[15].stars, 0); assert.equal(p.stages[21], undefined); assert.equal(S.settings.bgm, 0.2);
+});
 console.log(`\n규칙·마법 ${pass}개 통과`);
+process.exit(0);

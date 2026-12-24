@@ -294,7 +294,7 @@ export class BoardView {
       g.save(); g.fillStyle = 'rgba(178,228,255,.9)'; g.strokeStyle = '#4a9cc2'; g.lineWidth = Math.max(1.5, c * 0.06);
       g.beginPath(); if (g.roundRect) g.roundRect(X - s, Y - s, s * 2, s * 2, c * 0.12); else g.rect(X - s, Y - s, s * 2, s * 2); g.fill(); g.stroke();
       g.strokeStyle = '#fff'; g.lineCap = 'round'; g.beginPath(); g.moveTo(X - s * 0.6, Y - s * 0.1); g.lineTo(X - s * 0.1, Y - s * 0.6); g.stroke();
-      g.fillStyle = '#1f5f80'; g.font = `bold ${c * 0.42}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(i.left, X + c * 0.04, Y + c * 0.06); g.restore();
+      g.fillStyle = '#1f5f80'; g.font = `bold ${c * 0.42}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(Math.ceil(i.left / 2), X + c * 0.04, Y + c * 0.06); g.restore();
     }
   }
   acornAt(X, Y, s) {

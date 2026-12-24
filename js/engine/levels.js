@@ -48,9 +48,10 @@ export function anchorPos(stage) {
   return a0 + (a1 - a0) * (k - 1) / 9;
 }
 
-// 단계 안에서만 비켜 놓는 값. 백 도전전은 나중에 두는 쪽이라 낮추고(69단계 승률이 앞뒤보다 뚝 떨어졌다),
-// 20단계 보스는 먹물에 가린 돌을 못 봐서 그만큼 올린다
-const POS_SHIFT = { 20: 2, 69: -8, 79: -8, 89: -4, 99: -5 };
+// 단계 안에서만 비켜 놓는 값. 백 도전전은 나중에 두는 쪽이라 낮추고(69단계 승률이 앞뒤보다 뚝 떨어졌다)
+const POS_SHIFT = { 69: -8, 79: -8, 89: -4, 99: -5 };
+// 먹물 규칙에서는 AI도 가린 돌을 못 봐서 그만큼 올린다
+const RULE_SHIFT = { ink: 2 };
 export const stagePos = stage => Math.max(1, anchorPos(stage) + (POS_SHIFT[stage] || 0));
 
 export const PERSONALITIES = {
@@ -95,8 +96,8 @@ export function paramsAt(pos, personality = 'balanced', u = Math.random()) {
 // ease: 0~2. 첫 다섯 단계와 몇 번 진 단계에서 AI가 덜 노리게 한다.
 // 상대 4와 이어진 열린 3을 막는 기본기는 그대로 두고, 급하지 않은 수의 실수와 공격 의욕만 만진다
 const STAGE_EASE = { 1: 1.7, 2: 1.3, 3: 1.3, 4: 0.7, 5: 1 };
-export function paramsForStage(stage, personality, u, ease = 0) {
-  const P = paramsAt(stagePos(stage), personality, u), e = Math.min(2.2, ease + (STAGE_EASE[stage] || 0));
+export function paramsForStage(stage, personality, u, ease = 0, rule = null) {
+  const P = paramsAt(stagePos(stage) + (RULE_SHIFT[rule] || 0), personality, u), e = Math.min(2.2, ease + (STAGE_EASE[stage] || 0));
   if (e > 0) {
     P.mistake = Math.min(0.92, P.mistake + 0.16 * e); P.mistakeK = Math.round(P.mistakeK * (1 + 0.5 * e));
     P.atkMul *= 1 - 0.38 * e; P.pMyFork *= Math.max(0, 1 - 0.5 * e); P.pOpen4 *= 1 - 0.4 * e;

@@ -716,3 +716,13 @@ body:has(#app.screen-home) .scene .deco { display: none; }   /* 무대가 어둡
 @media (prefers-reduced-motion: reduce) { .foe-face, .rc-fall, .rc-ink, .rc-slide { animation: none !important; } }
 body:has(.result-panel) .fx-canvas { z-index: 0; } /* 결과 글자를 꽃가루가 덮지 않게 */
 .levelup { top: 25%; } .rulecard, .modal, .result-panel, .toast { word-break: keep-all; }
+
+/* 결과 단추는 줄이 길어도 늘 보이게, 차례 글은 밝은 배경에서도 읽히게 */
+.result-panel .res-btns { position: sticky; bottom: -16px; background: #fff; padding: 10px 0 14px; margin-bottom: -14px; }
+.levelup { width: max-content; max-width: min(88vw, 420px); }
+.turn-msg:not(:empty) { width: fit-content; margin-left: auto; margin-right: auto; padding: 0 12px; border-radius: 12px; background: rgba(255, 253, 248, .88); color: #4a3a32; text-shadow: none; }
+input[type=range] { height: 44px; background: transparent; }
+label.check { min-height: 44px; display: flex; align-items: center; }
+.tier-badge small, .ach em, .fs-m small { font-size: 13px; }
+.btn.skip, .cheer, .hint-text { word-break: keep-all; }
+.toast, .tip { text-wrap: balance; }
