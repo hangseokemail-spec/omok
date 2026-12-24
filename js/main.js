@@ -2,10 +2,12 @@
 import { VERSION, BUILD_DATE, CHANGELOG } from './version.js';
 import { S, P, save, profiles, newProfile, setActive, deleteProfile, touchDay, addXP, unlock, has, rewardLabel, boxChoices, checkAchievements,
   applyRating, previewDelta, exportProfile, importProfile, rollSeason, today, migrate } from './store.js';
-import { WORLDS, MISSIONS, stageInfo, stageSetup, SCENES, sceneById, STONES, BOARDS, EFFECTS, POSES, AVATARS_FREE, AVATARS_MORE, LEVEL_REWARDS,
+import { WORLDS, MISSIONS, missionNow, stageInfo, stageSetup, SCENES, sceneById, STONES, BOARDS, EFFECTS, POSES, AVATARS_FREE, AVATARS_MORE, LEVEL_REWARDS,
   levelTitle, xpNeed, tierOf, stepFloor, STEP_POINTS, MAX_STEP, ACHIEVEMENTS, TIER_ANIMALS } from './data.js';
 import { rng32, BLACK, WHITE, createBoard, play, lineStones } from './engine/core.js';
-import { anchorPos } from './engine/levels.js';
+import { inInk } from './engine/rules.js';
+import { SPELLS, canCast, windTargets } from './engine/magic.js';
+import { ruleCard, ruleTitle, spellIcon } from './rulecards.js';
 import { Game } from './game.js';
 import { BoardView } from './boardview.js';
 import { askAI } from './aiclient.js';
@@ -15,7 +17,7 @@ import { initFx, burst, shower, shake, stamp, floatText } from './fx.js';
 import { online } from './online.js';
 import { ART } from './art.js';
 import { pickPhoto, isPhoto } from './photo.js';
-import { LESSONS, WORLD_TIPS, lessonBoard } from './lessons.js';
+import { LESSONS, WORLD_TIPS, lessonBoard, cutBoard } from './lessons.js';
 import { ID_RULE, idOk, pwOk, normId, createAccount, login as accountLogin, changePassword, updateAccount, errMsg } from './account.js';
 import { sync, startSync, stopSync, logGame, loadGames, deleteRemote, pushSoon } from './sync.js';
 
@@ -32,11 +34,14 @@ function go(name, arg) {
   for (const f of cleanups) try { f(); } catch (e) {}
   cleanups = []; cur = name;
   if (name !== 'game') { if (pendingUpdate) checkUpdate(); setTimeout(showLetters, 600); }
+  // 앞 화면의 누름 처리와 레벨 업·도장이 다음 화면에 남지 않게
+  app.onclick = null; $$('.levelup, .stamp, .float-text').forEach(e => e.remove());
   app.innerHTML = ''; app.className = 'screen-' + name; window.scrollTo(0, 0);
   SCREENS[name](arg);
   if (online.state !== 'off' && !['game'].includes(name)) online.setStatus(S.settings.noInvites ? 'busy' : 'idle');
 }
 function toast(msg, ms = 2600, cls = '') {
+  if (cls === 'warn') $$('#toasts .warn').forEach(e => e.remove()); // 경고는 한 장만
   const t = document.createElement('div'); t.className = 'toast ' + cls; t.innerHTML = msg;
   $('#toasts').appendChild(t); setTimeout(() => t.classList.add('out'), ms); setTimeout(() => t.remove(), ms + 400);
 }
@@ -467,13 +472,27 @@ function showLesson(wn) {
   return m.done;
 }
 
+// 처음 만나는 월드·종류·보스 규칙이면 설명 창을 보여 준다
+function needsIntro(n) {
+  const p = P(), info = stageInfo(n), wn = info.world.n;
+  if (info.boss || !(p.lessons || []).includes(wn)) return true;
+  if (['normal', 'mission'].includes(info.type)) return false;
+  for (let k = 1; k <= 100; k++) if (k !== n && p.stages[k]?.stars > 0 && stageInfo(k).type === info.type) return false;
+  return true;
+}
+let stageOpen = false;
 async function stageModal(n, skip) {
+  if (stageOpen) return; stageOpen = true;
+  try { await stageModalIn(n, skip); } finally { stageOpen = false; }
+}
+async function stageModalIn(n, skip) {
   const p0 = P(), wn0 = Math.ceil(n / 10);
   if (!(p0.lessons || []).includes(wn0) && LESSONS[wn0]) { await showLesson(wn0); p0.lessons = [...(p0.lessons || []), wn0]; save(); }
   const p = P(), info = stageInfo(n), st = p.stages[n]?.stars || 0, L = limitsFor(n);
   const pers = { calm: '느긋함', diag: '대각선 좋아함', defense: '수비형', attack: '공격형', tricky: '변칙형', wall: '철벽 수비형', reader: '수읽기형', perfect: '완벽형', balanced: '균형형' }[info.foe.personality];
   const helper = (p.stageLoss?.[n] || 0) >= 3;
   const v = await modal(`<div class="stage-head ${info.boss ? 'is-boss' : ''}"><span class="foe-big">${foeFace(info.foe)}</span><div><h2>${n}단계 ${info.typeIcon} ${info.typeName}</h2><p>상대: <b>${esc(info.foe.name)}</b> (${pers})</p></div></div>
+    ${info.rule ? ruleCard(info.rule) : ''}
     <ul class="stage-rules">
       <li>⭐ 이기기</li><li>⭐⭐ 무르기·힌트 없이 이기기</li><li>⭐⭐⭐ 미션: ${esc(info.missionText)}</li>
       ${info.type === 'white' ? '<li>⚪ 이번엔 내가 백(나중에 둠)!</li>' : ''}${info.speed ? `<li>⏱️ 한 수 ${info.speed}초 안에!</li>` : ''}
@@ -493,18 +512,18 @@ function startAI(n, opt = {}) {
   const { rocks, pre } = stageSetup(info, rng32(n * 7919 + 13));
   const hc = info.playerColor, ac = 3 - hc;
   const loss = p.stageLoss?.[n] || 0;
-  let anchor = null;
-  if (n <= 10 && loss >= 3) anchor = Math.max(1, anchorPos(n) - 0.6); // 새싹 숲에서만 몰래 살짝 쉽게
+  const ease = n <= 10 ? (loss >= 3 ? 1.2 : loss >= 2 ? 0.6 : 0) : 0; // 새싹 숲에서만 몰래 살짝 쉽게
   const players = { [hc]: { kind: 'human', name: p.name, avatar: p.avatar, photo: myPhoto(p), profile: p }, [ac]: { kind: 'ai', name: info.foe.name, avatar: info.foe.emoji, img: info.foe.img } };
-  const g = new Game({ mode: 'ai', size: info.size, rocks, pre, players, stage: n, personality: info.foe.personality, anchor,
+  const g = new Game({ mode: 'ai', size: info.size, rocks, pre, players, stage: n, personality: info.foe.personality, ease,
+    rule: info.rule ? { kind: info.rule, seed: n * 31 + ((Math.random() * 1000) | 0) } : null,
     speed: info.speed, undoMax: L.undo, hintMax: Math.max(L.hint, opt.helper ? 1 : 0) });
-  startGame(g, { mode: 'ai', info, helper: opt.helper, skip: opt.skip, sceneId: info.scene || pickScene(p), warn: !S.settings.warn ? 0 : (opt.helper || n <= 20) ? 2 : n <= 40 ? 1 : 0 });
+  startGame(g, { mode: 'ai', info, helper: opt.helper, skip: opt.skip, sceneId: info.scene || (p.stats.games < 3 ? 'spring' : pickScene(p)), warn: !S.settings.warn ? 0 : (opt.helper || n <= 20) ? 2 : n <= 40 ? 1 : 0 });
 }
 function startLocal(cfg) {
   const p = P();
   cfg.startR = cfg.ranked ? { 1: cfg.black.profile.rating.r, 2: cfg.white.profile.rating.r } : null;
   const players = { 1: { kind: 'human', ...cfg.black }, 2: { kind: 'human', ...cfg.white } };
-  const g = new Game({ mode: 'local', size: cfg.size, players, undoMax: -1, hintMax: 0, speed: cfg.speed || 0 });
+  const g = new Game({ mode: 'local', size: cfg.size, players, undoMax: -1, hintMax: 0, speed: cfg.speed || 0, magic: !!cfg.magic });
   startGame(g, { mode: 'local', cfg, sceneId: pickScene(p), warn: false });
 }
 
@@ -522,14 +541,17 @@ SCREENS.game = () => {
   playT0 = Date.now();
   const pl = c => g.players[c];
   const info = ctx.info;
-  const label = ctx.mode === 'ai' ? `${info.n}단계 ${info.typeIcon} ${info.typeName}` : ctx.mode === 'local' ? `👫 둘이 하기${ctx.cfg.ranked ? ' · 🏅 랭크전' : ''}` : `🌐 ${ctx.og.mode === 'rank' ? '🏅 랭크전' : '🕊️ 친선전'}`;
-  const sub = ctx.mode === 'ai' ? `미션: ${esc(info.missionText)}` : `무대: ${sc.name}`;
-  app.innerHTML = `<div class="game">
+  const label = ctx.mode === 'ai' ? `${info.n}단계 ${info.typeIcon} ${info.typeName}` : ctx.mode === 'local' ? ctx.cfg.magic ? '✨ 마법 오목' : `👫 둘이 하기${ctx.cfg.ranked ? ' · 🏅 랭크전' : ''}` : `🌐 ${ctx.og.mode === 'rank' ? '🏅 랭크전' : '🕊️ 친선전'}`;
+  const sub = ctx.mode === 'ai' ? `${info.rule ? `<b class="rule-chip">${ruleTitle(info.rule)}</b> ` : ''}미션: ${esc(info.missionText)} <span id="mis"></span>` : ctx.cfg?.magic ? '마법을 쓴 차례에는 다섯을 못 만들어요' : `무대: ${sc.name}`;
+  app.innerHTML = `<div class="game" id="game">
     <div class="hud"><button class="btn-icon" id="exit">◀</button><div class="hud-mid"><b>${label}</b><small>${sub}</small></div><button class="btn-icon nosnd" id="mute">${S.settings.bgm > 0 ? '🎵' : '🔇'}</button></div>
     <div class="players">${[1, 2].map(c => `<div class="pl" data-c="${c}"><span class="av">${plFace(pl(c))}</span><span class="nm">${esc(pl(c).name)}</span>
       <span class="sdot ${c === 1 ? 'black' : 'white'}"></span><span class="timer"></span><div class="bubble"></div></div>`).join('<div class="vs">VS</div>')}</div>
     <div class="turn-msg" id="turnmsg"></div>
     <div class="board-area"><div class="board-wrap" id="bw"></div></div>
+    ${ctx.mode === 'ai' ? `<div class="foe ${info.boss ? 'boss' : ''}" id="foe"><div class="foe-say"></div><span class="foe-face">${foeFace(info.foe)}</span></div>` : ''}
+    <div class="tip" id="tip"></div>
+    ${ctx.cfg?.magic ? `<div class="spells" id="spells">${SPELLS.map(k => `<button class="spell nosnd" data-sp="${k}">${spellIcon(k)}<b>${SPELL_NAME[k]}</b></button>`).join('')}</div>` : ''}
     <div class="controls">
       ${ctx.mode !== 'online' ? '<button class="btn ctl" id="undo">↩ 무르기 <small></small></button>' : '<button class="btn ctl" id="emo">😀 말하기</button>'}
       ${ctx.mode === 'ai' ? '<button class="btn ctl" id="hint">💡 힌트 <small></small></button>' : ''}
@@ -538,15 +560,22 @@ SCREENS.game = () => {
     <div class="stage-fx" id="sfx"></div></div>`;
   view = new BoardView($('#bw'), { onCell: (x, y) => onCell(x, y), colorToMove: () => g.turn });
   view.setSkins(p.equip.stone, p.equip.board);
+  view.canAim = () => g.canHumanMove();
+  view.rule = g.ruleState; view.spells = g.spells;
   view.setBoard(g.b);
+  const placeSides = () => layoutSides(ctx);
+  const sideRO = new ResizeObserver(placeSides); sideRO.observe($('#bw')); requestAnimationFrame(placeSides);
+  cleanups.push(() => sideRO.disconnect());
   cleanups.push(() => { view.destroy(); playMs += Date.now() - playT0; });
   $('#exit').onclick = exitGame;
   $('#mute').onclick = () => { S.settings.bgm = S.settings.bgm > 0 ? 0 : 0.45; save(); sound.setVolumes(); $('#mute').textContent = S.settings.bgm > 0 ? '🎵' : '🔇'; };
-  if ($('#undo')) $('#undo').onclick = () => { if (g.undo()) { warnAt = -1; view.setHL({}); view.draw(); refreshWarn(); } };
+  if ($('#undo')) $('#undo').onclick = () => { endSpell(); if (g.undo()) { warnAt = -1; view.setHL({}); view.draw(); refreshWarn(); } };
+  if ($('#spells')) $('#spells').onclick = e => { const b = e.target.closest('[data-sp]'); if (b) startSpell(b.dataset.sp); };
+  spellNow = null;
   if ($('#hint')) $('#hint').onclick = async () => {
     $('#hint').disabled = true; const h = await g.hint(); if (!h || G !== g) return;
     // 자리를 알려 주지 않고 "이걸 잘 봐!" — 빛나는 돌 줄이나 노란 네모
-    view.setHL({ ...view.hl, look: h.look }); toast(`<span class="toast-face">${guideFace('pat')}</span> 💡 ${esc(h.reason)}`, 4200); sound.play('select');
+    view.setHL({ ...view.hl, look: h.look }); tip(`${guideFace('pat')} ${esc(h.reason)}`, 4200); sound.play('select');
   };
   if ($('#emo')) $('#emo').onclick = emoteMenu;
   $('#resign').onclick = async () => {
@@ -556,17 +585,68 @@ SCREENS.game = () => {
       else { const hc = ctx.mode === 'online' ? ctx.og.myColor : g.humanColor(); if (ctx.mode === 'online') online.send({ t: 'rs' }); g.resign(hc); }
     }
   };
-  g.on('forbidden', () => { sound.play('error'); toast(`<span class="toast-face">${guideFace('wow')}</span> ✕ 자리는 쌍삼(3-3)이라 둘 수 없어요`, 2200, 'warn'); });
+  g.on('forbidden', f => { sound.play('error', { vol: 0.5 }); tip(`${guideFace('wow')} ${WHY[f.why] || WHY.ban}`, 2400, 'warn'); });
+  g.on('spell', onSpell);
   g.on('update', refreshHud).on('move', onMove).on('thinking', on => setThinking(on)).on('timer', onTimer).on('timeout', onTimeout).on('end', onEnd);
   if (ctx.mode === 'online') setupOnlineGame();
   refreshHud();
-  // 시작 연출
-  const intro = ctx.mode === 'ai' ? (info.boss ? `👑 보스 등장! ${foeFace(info.foe)} ${esc(info.foe.name)}` : `${foeFace(info.foe)} ${esc(info.foe.name)}와(과) 대결!`) : ctx.mode === 'local' ? `${esc(pl(1).name)} ⚫ vs ⚪ ${esc(pl(2).name)}` : `${esc(pl(1).name)} ⚫ vs ⚪ ${esc(pl(2).name)}`;
-  banner(intro, info?.boss ? 'boss' : '');
+  // 시작 연출. 끝나기 전에는 돌이 놓이지 않는다
   sound.play(info?.boss ? 'boss' : 'start');
-  if (ctx.mode === 'ai' && WORLD_TIPS[info.world.n]) setTimeout(() => { if (G === g && !g.over) toast(`<span class="toast-face">${guideFace('pat')}</span> ${WORLD_TIPS[info.world.n]}`, 3200); }, 1800);
-  setTimeout(() => { if (G === g && !g.over) g.start(); }, 900);
+  let lead = 900;
+  if (info?.boss) { bossIn(info); lead = 1500; }
+  else banner(ctx.mode === 'ai' ? `${foeFace(info.foe)} ${esc(info.foe.name)} 등장!` : `${esc(pl(1).name)} ⚫ vs ⚪ ${esc(pl(2).name)}`);
+  setTimeout(() => {
+    if (G !== g || g.over) return;
+    g.start();
+    if (ctx.mode === 'online') online.attach();
+    if (ctx.mode === 'ai') { foeSay(FOE_HELLO[info.world.n - 1], 2600); tip(`${guideFace('pat')} ${info.rule ? RULE_TIP[info.rule] : WORLD_TIPS[info.world.n]}`, 4200); }
+    if (ctx.cfg?.magic) tip(`${guideFace('pat')} 마법은 저마다 한 번씩! 마법 하나 쓰고 돌도 놓아요`, 4200);
+  }, lead);
 };
+// ---------------- 판 둘레: 상대 얼굴과 느리의 한마디. 판과 이름을 가리지 않는 빈자리에 놓는다
+function layoutSides(ctx) {
+  const box = $('#game'), foe = $('#foe'), tp = $('#tip'); if (!box || !view) return;
+  const o = box.getBoundingClientRect(), b = view.cv.getBoundingClientRect(), area = $('.board-area').getBoundingClientRect();
+  const up = b.top - area.top, down = area.bottom - b.bottom, side = b.left;
+  const put = (el, x, y, w) => { el.style.left = x - o.left + 'px'; el.style.top = y - o.top + 'px'; el.style.width = w + 'px'; };
+  const wide = side >= 190;
+  if (foe) {
+    const sz = wide ? Math.min(190, side - 40) : Math.min(124, up + 6);
+    foe.hidden = !wide && up < 62; foe.classList.toggle('wide', wide);
+    foe.style.setProperty('--fs', sz + 'px');
+    if (wide) put(foe, b.left - sz - 24, b.bottom - sz - 90, sz); else put(foe, b.right - sz - 10, b.top - sz + 6, sz);
+  }
+  if (wide) { put(tp, b.right + 16, b.top + b.height * 0.32, Math.min(250, side - 28)); tp.className = 'tip side'; }
+  else if (down >= 46) { put(tp, b.left, b.bottom + 7, b.width); tp.className = 'tip'; }
+  else { const m = $('#turnmsg').getBoundingClientRect(); put(tp, area.left + 4, m.top - 4, area.width - 8); tp.className = 'tip'; }
+}
+function tip(html, ms = 2600, cls = '') {
+  const el = $('#tip'); if (!el) return;
+  clearTimeout(el._t); el.innerHTML = `<div class="${cls}">${html}</div>`;
+  el._t = setTimeout(() => { el.innerHTML = ''; }, ms);
+}
+const RULE_TIP = { acorn: '점선 자리에 도토리가 떨어져요', ink: '점선 안에 먹물이 덮여요. 돌을 기억해요', jelly: '젤리에 두면 화살표 쪽으로 한 칸 미끄러져요' };
+const WHY = { ban: '✕ 자리는 쌍삼(3-3)이라 둘 수 없어요', acorn: '도토리가 있는 칸은 잠깐 못 둬요', ink: '먹물 속에는 아무도 못 둬요', ice: '얼어 있는 칸이에요', five: '마법을 쓴 차례에는 다섯을 못 만들어요. 다음 차례에!' };
+const FOE_HELLO = ['같이 놀자! 살살 둘게', '바다에서 온 솜씨를 보여 줄게', '달콤하게 이겨 볼까?', '하늘 위에서 다 보여!', '정글에서는 내가 빨라', '뜨겁게 붙어 보자!', '깊이 생각하고 둘게', '차분하게, 하나씩 막을 거야', '몇 수 뒤까지 보고 있어', '별빛 우주까지 왔구나. 멋진데!'];
+const FOE_SAY = { four: ['이건 어때?', '자, 네 개!'], block: ['휴, 막았다!', '그건 안 되지!'], startle: ['앗, 셋이다!', '어? 언제 이었지?'], shock: ['어어, 큰일이다!', '잠깐, 잠깐만!'], sad: ['들켰네…', '잘 막는구나'], win: ['좋은 승부였어!', '재밌었다! 또 하자'], lose: ['와, 졌다! 멋진걸', '대단해! 짝짝짝'] };
+const pickOf = a => a[(Math.random() * a.length) | 0];
+function foeSay(text, ms = 1900) {
+  const el = $('#foe'); if (!el || el.hidden) return;
+  const b = $('.foe-say', el); b.textContent = text; b.classList.add('show'); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('show'), ms);
+}
+// 상대의 몸짓: think·startle·shock·proud·sad·clap·bow
+function foeMood(m, say, ms = 1500) {
+  const el = $('#foe'); if (!el) return;
+  const f = $('.foe-face', el); f.className = 'foe-face'; void f.offsetWidth; f.className = 'foe-face m-' + m;
+  clearTimeout(f._t); if (ms) f._t = setTimeout(() => { f.className = 'foe-face'; }, ms);
+  if (say) foeSay(pickOf(FOE_SAY[say]));
+}
+// 보스 등장: 크게 내려앉고 판이 살짝 흔들린다
+function bossIn(info) {
+  const d = document.createElement('div'); d.className = 'boss-in';
+  d.innerHTML = `<span>${foeFace(info.foe)}</span><b>보스 ${esc(info.foe.name)}</b>${info.rule ? `<small>${ruleTitle(info.rule)}</small>` : ''}`;
+  $('#sfx')?.appendChild(d); setTimeout(() => shake($('.board-area'), 180), 330); setTimeout(() => d.remove(), 1500);
+}
 function banner(text, cls = '') {
   const b = document.createElement('div'); b.className = 'banner ' + cls; b.innerHTML = text;
   $('#sfx')?.appendChild(b); setTimeout(() => b.remove(), 2000);
@@ -578,17 +658,70 @@ function onCell(x, y) {
   if (!g.isHuman(g.turn)) return;
   g.humanCell(x, y);
 }
+const SPELL_NAME = { wind: '바람', shield: '방패', ice: '얼음' };
+const SPELL_ASK = { wind: '옮길 내 돌을 눌러요', shield: '지킬 내 돌을 눌러요', ice: '얼릴 빈 칸을 눌러요' };
+let spellNow = null;
+function endSpell() { spellNow = null; if (view) { view.onPick = null; view.marks = null; view.draw(); } $$('.spell').forEach(b => b.classList.remove('on')); }
+function startSpell(k) {
+  const g = G; if (!g?.spells || !g.canHumanMove()) return;
+  if (spellNow === k) { endSpell(); tip('마법을 거뒀어요', 1200); return; }
+  if (!canCast(g.spells, g.turn, k)) { sound.play('error', { vol: 0.5 }); tip(g.spells.cast ? '한 차례에 마법은 하나! 이제 돌을 놓아요' : `${SPELL_NAME[k]}은 이번 판에 벌써 썼어요`, 2000, 'warn'); return; }
+  endSpell(); spellNow = k; sound.play('select');
+  $(`.spell[data-sp="${k}"]`)?.classList.add('on');
+  const mine = g.b.moves.filter(m => m[2] === g.turn).map(m => [m[0], m[1]]);
+  const cells = k === 'wind' ? mine.filter(f => windTargets(g.spells, g.b, g.turn, f).length) : k === 'shield' ? mine : [];
+  if (k !== 'ice' && !cells.length) { endSpell(); tip('먼저 내 돌을 놓아야 쓸 수 있어요', 2000, 'warn'); return; }
+  const rgb = { wind: '58,134,184', shield: '47,158,107', ice: '74,156,194' }[k];
+  view.marks = { rgb, cells }; view.kick();
+  tip(`${SPELL_ASK[k]}`, 6000);
+  let from = null;
+  view.onPick = (x, y) => {
+    const hit = view.marks.cells.some(c => c[0] === x && c[1] === y);
+    if (k === 'wind' && !from) { if (!hit) { tip('반짝이는 내 돌을 눌러요', 2000, 'warn'); return; } from = [x, y]; view.marks = { rgb, cells: windTargets(g.spells, g.b, g.turn, from) }; view.kick(); sound.play('select'); tip('어디로 옮길까요? 반짝이는 칸을 눌러요', 6000); return; }
+    if (k === 'wind' && !hit) { endSpell(); startSpell('wind'); return; }
+    const why = k === 'wind' ? g.cast('wind', from, [x, y]) : g.cast(k, [x, y]);
+    if (why) { sound.play('error', { vol: 0.5 }); tip({ shield: '방패 둘레라 얼릴 수 없어요', full: '빈 칸을 골라요', notmine: '내 돌을 골라요' }[why] || WHY[why] || '거기에는 쓸 수 없어요', 2200, 'warn'); }
+  };
+}
+function onSpell(m) {
+  endSpell(); view.spells = G.spells; view.hl = {};
+  if (m.kind === 'wind') { view.drop(m.to[0], m.to[1], { from: m.from }); sound.play('drop'); fxAtCell(m.to[0], m.to[1], '휘잉!', '#bfe6ff'); }
+  if (m.kind === 'shield') { sound.play('block'); fxAtCell(m.from[0], m.from[1], '방패!', '#b9f2d2'); }
+  if (m.kind === 'ice') { sound.play('confirm'); sound.tone(1400, 0.12, 0.15, 'triangle', 900); fxAtCell(m.from[0], m.from[1], '꽁꽁!', '#d6f1ff'); }
+  view.kick(); warnAt = -1;
+  tip('이제 돌을 하나 놓아요', 2600);
+}
 function onMove(m) {
   const g = G, p = P();
   const sk = STONES.find(s => s.id === p.equip.stone) || STONES[0];
-  view.drop(m.x, m.y);
-  sound.stone(sk.snd);
-  view.hl = {};
   const mine = gctx.mode === 'local' || m.c === humanColor();
+  endSpell();
+  view.drop(m.x, m.y, { from: m.from });
+  sound.stone(sk.snd, gctx.mode === 'local' ? m.c === 1 : mine);
+  if (m.from) { sound.play('drop', { vol: 0.7 }); fxAtCell(m.x, m.y, '미끌!', '#ffd1e0'); }
+  view.hl = {};
+  const hid = inInk(g.ruleState, m.x, m.y);
+  // 내 줄이 막히지 않고 자라면 둘 도, 셋 미, 넷 솔로 오르고 빛이 한 번 지나간다
+  const line = mine ? (lineStones(g.b, m.x, m.y, m.c, 1).map(l => l.some(q => q[0] === m.x && q[1] === m.y) ? l : [...l, [m.x, m.y]]).sort((a, b) => b.length - a.length)[0] || []) : [];
   if (m.blocked4) { sound.play('block', { vol: 0.9 }); if (mine) fxAtCell(m.x, m.y, '🛡️ 막았다!', '#4cc9f0'); }
   else if (m.summary.fours >= 1 && !m.summary.five) { sound.play('four', { vol: 0.6 }); if (mine && m.summary.double) fxAtCell(m.x, m.y, '🎯 양쪽 공격!', '#ffd166'); }
-  else if (m.summary.o3 >= 1 && mine) sound.play('three', { vol: 0.5 });
+  if (line.length >= 2 && line.length <= 4 && !m.summary.five) {
+    [523, 659, 784].slice(0, line.length - 1).forEach((f, i) => sound.tone(f, 0.09, 0.22, 'triangle', 0, 0.05 + i * 0.07));
+    if (line.length >= 3) view.glow(line.sort((a, b) => a[0] - b[0] || a[1] - b[1]), line.length >= 4);
+  }
+  // 상대의 표정
+  if (gctx.mode === 'ai' && !m.summary.five) {
+    if (mine) { if (m.blocked4) foeMood('sad', 'sad'); else if (m.summary.fours || m.summary.open4) foeMood('shock', 'shock'); else if (m.summary.o3) foeMood('startle', 'startle'); }
+    else if (m.blocked4) foeMood('proud', 'block'); else if (m.summary.fours) foeMood('proud', 'four');
+  }
+  // 보스 규칙
+  view.rule = g.ruleState; view.spells = g.spells;
+  if (g.ruleState?.fell) {
+    view.fall = performance.now(); sound.play('drop'); sound.tone(110, 0.12, 0.3, 'sine', 70);
+    tip(`${guideFace('wow')} ${g.ruleState.kind === 'ink' ? '먹물이다! 가려진 돌을 떠올려 봐요' : '쿵! 도토리 칸은 둘 다 한 번씩 못 둬요'}`, 2600);
+  } else if (g.ruleState?.warn && !g.warned) { g.warned = true; tip(`${guideFace('pat')} ${RULE_TIP[g.ruleState.kind]}`, 3000); }
   if (gctx.mode === 'online' && !m.remote && m.c === gctx.og.myColor) online.send({ t: 'mv', n: g.b.moves.length, x: m.x, y: m.y });
+  if (hid) view.kick();
 }
 function fxAtCell(x, y, text, color) {
   const r = view.cv.getBoundingClientRect();
@@ -601,6 +734,7 @@ function threatLines(cells, opp, min) {
   const seen = new Set(), out = [];
   for (const [x, y] of cells) for (const line of lineStones(G.b, x, y, opp, min).slice(0, 1)) {
     const k = line.map(p => p.join(',')).join(';');
+    if (line.some(([a, c]) => inInk(G.ruleState, a, c))) continue; // 먹물에 가린 돌은 알려 주지 않는다
     if (!seen.has(k)) { seen.add(k); out.push(line); }
   }
   return out;
@@ -613,15 +747,16 @@ function refreshWarn() {
   if (gctx.mode === 'ai' && gctx.warn && g.isHuman(g.turn)) {
     const d = g.dangers(g.turn), opp = 3 - g.turn;
     if (gctx.warn >= 2) {
-      if (d.danger.length) {
-        hl.warnLook = { lines: threatLines(d.danger, opp, 4), tone: 'theirs', strong: true };
-        sound.play('warn', { vol: 0.6 }); toast(`<span class="toast-face">${guideFace('wow')}</span> 위험해! 빨갛게 빛나는 상대 돌 4개를 잘 봐`, 2200, 'warn');
-      } else if (d.warn.length) {
-        hl.warnLook = { lines: threatLines(d.warn, opp, 3), tone: 'theirs' };
-        if (lastTip !== 'w' + warnAt) { lastTip = 'w' + warnAt; toast(`<span class="toast-face">${guideFace('pat')}</span> 빛나는 상대 돌 3개를 잘 봐! 양쪽이 열려 있어`, 2400, 'warn'); }
+      const L4 = d.danger.length ? threatLines(d.danger, opp, 4) : [], L3 = !L4.length && d.warn.length ? threatLines(d.warn, opp, 3) : [];
+      if (L4.length) {
+        hl.warnLook = { lines: L4, tone: 'theirs', strong: true };
+        sound.play('warn', { vol: 0.6 }); tip(`${guideFace('wow')} 위험해! 빨갛게 빛나는 상대 돌 4개를 잘 봐`, 2600, 'warn');
+      } else if (L3.length) {
+        hl.warnLook = { lines: L3, tone: 'theirs' };
+        if (lastTip !== 'w' + warnAt) { lastTip = 'w' + warnAt; tip(`${guideFace('pat')} 빛나는 상대 돌 3개를 잘 봐! 양쪽이 열려 있어`, 2600, 'warn'); }
       }
-    } else if (d.danger.length) { sound.play('warn', { vol: 0.5 }); toast(`<span class="toast-face">${guideFace('wow')}</span> 상대가 4개를 만들었어! 어디를 막아야 할지 찾아봐`, 2400, 'warn'); }
-    else if (d.warn.length) toast(`<span class="toast-face">${guideFace('pat')}</span> 상대의 열린 3이 보여. 그냥 두면 큰일 나!`, 2400, 'warn');
+    } else if (d.danger.length) { sound.play('warn', { vol: 0.5 }); tip(`${guideFace('wow')} 상대가 4개를 만들었어! 막을 곳을 찾아봐`, 2600, 'warn'); }
+    else if (d.warn.length) tip(`${guideFace('pat')} 상대의 열린 3이 보여. 그냥 두면 큰일 나!`, 2600, 'warn');
   }
   view.setHL(hl);
 }
@@ -634,6 +769,10 @@ function refreshHud() {
     else if (gctx.mode === 'local') tm.textContent = `${g.turn === 1 ? '⚫' : '⚪'} ${g.players[g.turn].name} 차례`;
     else tm.textContent = g.isHuman(g.turn) ? `${g.turn === 1 ? '⚫' : '⚪'} 내 차례!` : `${g.players[g.turn].name} 차례…`;
   }
+  view.rule = g.ruleState; view.spells = g.spells;
+  const mi = $('#mis');
+  if (mi) { const q = missionNow(gctx.info.mission, g.stats(humanColor())); mi.textContent = q.text; mi.className = q.done ? 'done' : q.over ? 'over' : ''; }
+  $$('.spell').forEach(b => { b.classList.toggle('used', !!g.spells?.used[g.turn][b.dataset.sp]); b.disabled = g.over; });
   const u = $('#undo'), h = $('#hint');
   if (u) { u.disabled = !g.canUndo(); u.querySelector('small').textContent = g.undoMax < 0 ? '' : `${Math.max(0, g.undoMax - g.undoUsed)}`; }
   if (h) { h.disabled = !g.canHint(); h.querySelector('small').textContent = `${Math.max(0, g.hintMax - g.hintUsed)}`; }
@@ -642,6 +781,8 @@ function refreshHud() {
 }
 function setThinking(on) {
   const g = G; const c = [1, 2].find(c => g.players[c].kind === 'ai');
+  const f = $('#foe .foe-face'); if (f && !/m-(sad|shock|startle)/.test(f.className)) f.className = 'foe-face' + (on ? ' m-think' : '');
+  if ($('#foe') && !$('#foe').hidden) return;
   const el = $(`.pl[data-c="${c}"] .bubble`); if (!el) return;
   el.textContent = on ? '음…🤔' : ''; el.classList.toggle('show', on);
 }
@@ -670,13 +811,14 @@ function restartTimer(g, secs) {
 async function exitGame() {
   const g = G;
   if (g && !g.over && g.b.moves.length > g.preCount) {
+    endSpell();
     if (gctx.mode === 'online') { if (!(await confirmBox('나가면 기권이 돼요. 나갈까요?', '나가기', '계속하기'))) return; online.send({ t: 'rs' }); g.resign(gctx.og.myColor); await wait(300); }
     else if (!(await confirmBox('대국을 그만두고 나갈까요?', '나가기', '계속하기'))) return;
   }
   leaveGameScreen();
 }
 function leaveGameScreen() {
-  const ctx = gctx; G?.destroy(); G = null; setSad(false);
+  const ctx = gctx; G?.destroy(); G = null; setSad(false); sound.duck(false);
   if (ctx?.mode === 'online') { online.leaveGame(); go('lobby'); }
   else if (ctx?.mode === 'local') go('local');
   else go('map');
@@ -691,46 +833,63 @@ async function onEnd(r) {
   if (ctx.mode === 'local') { outcome = r.winner ? 'win' : 'draw'; winnerName = r.winner ? g.players[r.winner].name : ''; }
   else { const hc = humanColor(); outcome = r.winner === 0 ? 'draw' : r.winner === hc ? 'win' : 'lose'; }
   const summary = processResult(g, ctx, outcome, r);
-  // 연출
+  // 연출: 마지막 돌 → 0.3초 숨 멈춤 → 다섯 돌이 차례로 튀고 → 축하. 화면을 누르면 건너뛴다
+  const beat = skipper(), stay = () => G === g;
+  view.rule = g.ruleState; $('#tip').innerHTML = ''; foeMood(outcome === 'win' ? 'clap' : outcome === 'lose' ? 'bow' : 'bow', outcome === 'win' ? 'lose' : 'win', 0);
   if (r.line) {
-    if (outcome === 'win' && last) { view.drop(last[0], last[1], 700, 1.9); await wait(450); }
+    sound.bgm(null); await beat(300); if (!stay()) return;
     view.setWin(r.line);
+    if (outcome === 'win') [523, 587, 659, 784, 1047].forEach((f, i) => sound.tone(f, 0.12, 0.26, 'triangle', 0, i * 0.09));
+    await beat(620); if (!stay()) return;
   }
-  if (outcome === 'win') await celebrate(g, ctx, r, summary, winnerName);
-  else if (outcome === 'lose') await sadness(g, ctx, r, summary);
-  else { sound.play('confirm'); showPose('🙌', '비겼어요!', 'draw'); await wait(1800); }
-  if (G !== g) return;
+  if (outcome === 'win') await celebrate(g, ctx, r, summary, winnerName, beat);
+  else if (outcome === 'lose') await sadness(g, ctx, r, summary, beat);
+  else { sound.play('confirm'); showPose(r.reason === 'disconnect' ? '📶' : '🙌', r.reason === 'disconnect' ? '연결이 끊겨 끝났어요' : '비겼어요!', 'draw'); await beat(1800); }
+  beat.off();
+  if (!stay()) return;
   showResult(g, ctx, outcome, summary, winnerName);
-  maybeRest();
+  maybeRest(g);
 }
-async function celebrate(g, ctx, r, sm, winnerName) {
-  const p = P(), sc = currentScene();
+// 기다리는 동안 화면을 누르면 그 뒤 연출을 바로 넘긴다
+function skipper() {
+  let on = false, go = () => {};
+  const tap = () => { on = true; go(); };
+  const t = setTimeout(() => window.addEventListener('pointerdown', tap), 350);
+  const beat = ms => on ? Promise.resolve() : new Promise(r => { const k = setTimeout(r, ms); go = () => { clearTimeout(k); r(); }; });
+  beat.off = () => { clearTimeout(t); window.removeEventListener('pointerdown', tap); };
+  cleanups.push(beat.off);
+  return beat;
+}
+async function celebrate(g, ctx, r, sm, winnerName, beat) {
+  const p = P(), sc = currentScene(), stay = () => G === g;
   const winP = ctx.mode === 'local' ? g.players[r.winner] : { avatar: p.avatar, photo: myPhoto(p), name: p.name, profile: p };
   const eq = winP.profile ? winP.profile.equip : p.equip;
   const eff = EFFECTS.find(e => e.id === eq.effect) || EFFECTS[0];
   sound.bgm(null);
-  await wait(250);
   sound.play('win');
   shake($('.board-area'));
-  burst({ n: 110, chars: eff.chars });
-  setTimeout(() => burst({ n: 70, chars: sc.celebrate, x: innerWidth * 0.2, y: innerHeight * 0.5 }), 350);
-  setTimeout(() => burst({ n: 70, chars: sc.celebrate, x: innerWidth * 0.8, y: innerHeight * 0.5 }), 600);
-  setTimeout(() => shower(eff.chars || sc.celebrate, 50), 900);
+  // 폭죽은 이긴 줄 가운데에서
+  const bx = view.cv.getBoundingClientRect(), mid = r.line?.[2];
+  burst({ n: 110, chars: eff.chars, x: mid ? bx.left + (mid[0] + 0.5) * view.cell : innerWidth / 2, y: mid ? bx.top + (mid[1] + 0.5) * view.cell : innerHeight / 2 });
+  const later = (f, ms) => setTimeout(() => { if (stay() && !$('.result-panel')) f(); }, ms);
+  later(() => burst({ n: 70, chars: sc.celebrate, x: innerWidth * 0.2, y: innerHeight * 0.5 }), 350);
+  later(() => burst({ n: 70, chars: sc.celebrate, x: innerWidth * 0.8, y: innerHeight * 0.5 }), 600);
+  later(() => shower(eff.chars || sc.celebrate, 50), 900);
   showPose(plFace(winP), ctx.mode === 'local' ? `${esc(winnerName)} 승리!` : r.reason === 'resign' ? '상대가 기권했어요!' : r.reason === 'disconnect' ? '친구가 나갔어요' : '승리!', 'win ' + (eq.pose || 'jump'));
-  if (sm?.stamps) sm.stamps.forEach((s, i) => setTimeout(() => stamp(s), 700 + i * 700));
-  await wait(2700);
+  if (sm?.stamps) sm.stamps.forEach((s, i) => later(() => stamp(s), 500 + i * 600));
+  await beat(2300);
 }
-async function sadness(g, ctx, r, sm) {
-  const p = P();
+async function sadness(g, ctx, r, sm, beat) {
+  const p = P(), stay = () => G === g;
   sound.bgm(null);
-  await wait(400);
+  await beat(300); if (!stay()) return;
   if (S.settings.sadFx) setSad(true);
-  sound.play('sad');
-  setTimeout(() => sound.play('lose', { vol: 0.55 }), 900);
-  const pose = showPose(avatarOf(p), r.reason === 'resign' ? '다음엔 끝까지 해 보자!' : '아쉬워요…', 'lose');
-  await wait(1300);
+  sound.play('sad', { vol: 0.7 });
+  setTimeout(() => { if (stay()) sound.play('lose', { vol: 0.4 }); }, 900);
+  const pose = showPose(avatarOf(p), r.reason === 'resign' ? '다음엔 끝까지 해 보자!' : r.reason === 'disconnect' ? '연결이 끊겨 끝났어요' : '아쉬워요…', 'lose');
+  await beat(1100); if (!stay()) return;
   if (pose) { const t = document.createElement('div'); t.className = 'turtle'; t.innerHTML = `<span class="tt">${guideFace('pat')}</span><span class="pat">토닥토닥</span><div class="say">${esc(sm?.cheer || '괜찮아! 다음엔 이길 수 있어!')}</div>`; pose.appendChild(t); }
-  await wait(1900);
+  await beat(1700);
 }
 function showPose(avatar, text, cls) {
   const box = $('#sfx'); if (!box) return null;
@@ -738,6 +897,10 @@ function showPose(avatar, text, cls) {
   const d = document.createElement('div'); d.className = 'pose ' + cls;
   d.innerHTML = `<div class="pose-av">${avatar}${cls.startsWith('lose') ? '<span class="tear">💧</span>' : ''}${cls.includes('v') && cls.startsWith('win') ? '<span class="hand">✌️</span>' : ''}</div><div class="pose-text">${text}</div>`;
   box.appendChild(d);
+  // 이긴 다섯 돌을 덮지 않게 판 위쪽 하늘이나 옆 빈자리에 세운다
+  const b = view.cv.getBoundingClientRect();
+  if (b.left >= 230) { d.style.left = b.left / 2 + 'px'; d.style.top = '42%'; d.style.maxWidth = b.left - 20 + 'px'; d.classList.add('at-side'); }
+  else { d.style.top = Math.max(96, b.top * 0.56) + 'px'; if ($('#foe') && !$('#foe').hidden) { d.style.left = '32%'; $('.foe-say')?.classList.remove('show'); } }
   return d;
 }
 
@@ -769,12 +932,14 @@ function updateCommonStats(p, g, c, outcome, r, ctx) {
 }
 function xpFirstOfDay(p) { const d = today(); if (p.lastXpDay !== d) { p.lastXpDay = d; return 2; } return 1; }
 
+const magicWins = new Map();
 function processResult(g, ctx, outcome, r) {
   const p = P();
   const res = { outcome, xp: null, ach: [], stamps: [], rating: null, others: [] };
   if (ctx.mode === 'ai') {
     const info = ctx.info, n = info.n, hc = humanColor();
     const { gs, prevLoss } = updateCommonStats(p, g, hc, outcome, r, ctx);
+    res.best = gs.best;
     p.stats.aiGames++;
     const prevStars = p.stages[n]?.stars || 0;
     const mission = info.mission.key === 'fast' ? MISSIONS.fast.ok(gs, info.mission.n) : MISSIONS[info.mission.key].ok(gs);
@@ -796,7 +961,7 @@ function processResult(g, ctx, outcome, r) {
       if (info.boss) {
         const wn = info.world.n;
         if (!p.bosses.includes(wn)) { p.bosses.push(wn); res.others.push(`👑 보스 ${info.foe.emoji} ${info.foe.name}이(가) 친구가 됐어요!`); }
-        if (ctx.skip) for (let k = 1; k < 10; k++) { const m = (wn - 1) * 10 + k; if (!stageCleared(p, m)) p.stages[m] = { stars: 0, skipped: true }; }
+        for (let k = 1; k < 10; k++) { const m = (wn - 1) * 10 + k; if (!stageCleared(p, m)) p.stages[m] = { stars: 0, ...p.stages[m], skipped: true }; }
         for (const nw of [WORLDS[wn - 1], WORLDS[wn]]) if (nw && unlock(p, 'scene', nw.scene)) res.others.push(`🏞️ 새 무대 '${sceneById(nw.scene).name}'이(가) 열렸어요!`);
       }
       if (prevStars >= 3) xp = Math.round(xp / 2);
@@ -813,6 +978,12 @@ function processResult(g, ctx, outcome, r) {
     res.xp = addXP(p, xp);
     res.ach = checkAchievements(p, { game: gs, won, stage: n, boss: info.boss, assisted: g.assisted, prevLossStreak: prevLoss });
     res.helperSuggest = !won && p.stageLoss[n] >= 3;
+  } else if (ctx.mode === 'local' && ctx.cfg.magic) {
+    // 마법 오목은 놀이로만: 점수, 경험치, 기록 어디에도 남기지 않고 오늘 몇 번 이겼는지만 화면에 보여 준다
+    const id = c => g.players[c].profile?.pid || '손님' + g.players[c].name;
+    if (r.winner) magicWins.set(id(r.winner), (magicWins.get(id(r.winner)) || 0) + 1);
+    res.others.push({ line: `오늘 마법 오목: ${[1, 2].map(c => `${esc(g.players[c].name)} ${magicWins.get(id(c)) || 0}승`).join(', ')}` });
+    return res;
   } else if (ctx.mode === 'local') {
     const sides = [1, 2].map(c => ({ c, pl: g.players[c] }));
     for (const { c, pl } of sides) {
@@ -885,39 +1056,46 @@ function recordGame(g, ctx, outcome, r, res) {
 
 function showResult(g, ctx, outcome, sm, winnerName) {
   const p = P(), box = $('#sfx'); if (!box) return;
-  box.querySelectorAll('.pose').forEach(e => e.classList.add('to-top'));
+  box.querySelectorAll('.pose').forEach(e => e.remove());
+  $('#game')?.classList.add('ended'); // 판을 위로 붙여 결과 창이 덜 가리게
+  const live = () => G === g;
   const info = ctx.info;
   const title = ctx.mode === 'local' ? (outcome === 'draw' ? '🤝 비겼어요!' : `🎉 ${esc(winnerName)} 승리!`) : outcome === 'win' ? '🎉 승리!' : outcome === 'lose' ? '🌧️ 아쉬워요' : '🤝 비겼어요';
   let starsHtml = '';
   if (ctx.mode === 'ai') starsHtml = `<div class="res-stars">${[1, 2, 3].map(i => `<span class="rstar ${i <= sm.stars ? 'on' : ''}" style="--d:${i * 0.35}s">★</span>`).join('')}</div>
-    <div class="res-mission ${sm.mission ? 'ok' : ''}">${sm.mission ? '🎯 미션 성공!' : '🎯 미션: ' + esc(info.missionText)}</div>`;
+    <div class="res-mission ${sm.mission ? 'ok' : ''}">${sm.mission ? '🎯 미션 성공!' : outcome === 'win' && !(sm.stars >= 3) ? '⭐ 별 하나 남았어요: ' + esc(info.missionText) : '🎯 미션: ' + esc(info.missionText)}</div>`;
   const rt = sm.rating ? `<div class="res-rating">${tierBadge(sm.rating.stepAfter)} <b>${sm.rating.after}점</b> <span class="${sm.rating.delta >= 0 ? 'up' : 'down'}">(${sm.rating.delta >= 0 ? '+' : ''}${sm.rating.delta})</span>${sm.rating.shield ? ` <small>🛡️보호막 ${sm.rating.shield}</small>` : ''}</div>` : '';
-  const local = ctx.mode === 'local' ? sm.others.map(o => `<div class="res-line">${avatarOf(o.pp)} ${esc(o.pp.name)}: +${o.xp.gained} 경험치${o.rt ? ` · ${tierOf(o.rt.stepAfter).label} ${o.rt.after}점 (${o.rt.delta >= 0 ? '+' : ''}${o.rt.delta})` : ''}${o.xp.levels.length ? ` · 🎉 Lv.${o.pp.level}!` : ''}</div>`).join('') : '';
+  const local = ctx.mode === 'local' ? sm.others.map(o => o.line ? `<div class="res-line">${o.line}</div>` : `<div class="res-line">${avatarOf(o.pp)} ${esc(o.pp.name)}: +${o.xp.gained} 경험치${o.rt ? ` · ${tierOf(o.rt.stepAfter).label} ${o.rt.after}점 (${o.rt.delta >= 0 ? '+' : ''}${o.rt.delta})` : ''}${o.xp.levels.length ? ` · 🎉 Lv.${o.pp.level}!` : ''}</div>`).join('') : '';
   const others = ctx.mode !== 'local' ? sm.others.map(o => `<div class="res-line">${o}</div>`).join('') : '';
+  // 져도 보여 주는 멋진 한 수, 이번에 딴 업적은 창 안의 줄로
+  const nice = outcome === 'lose' && sm.best ? `<div class="res-nice">${cutBoard(g.size, g.rocks, g.b.moves.slice(0, sm.best.ply), sm.best.x, sm.best.y)}<p><b>멋진 한 수!</b>${NICE[sm.best.kind]}</p></div>` : '';
+  const achs = ctx.mode !== 'local' ? (sm.ach || []).map(a => `<div class="res-line res-ach"><span>${a.i}</span> 업적 <b>${esc(a.n)}</b>${a.r ? ` 🎁 ${esc(rewardLabel(a.r[0], a.r[1]))}` : ''}</div>`).join('') : '';
   let btns = '';
   if (ctx.mode === 'ai') {
     if (outcome === 'win') btns = `${info.n < 100 ? '<button class="btn primary big" id="r-next">다음 단계 ▶</button>' : ''}<button class="btn" id="r-again">다시 하기</button><button class="btn" id="r-map">🗺️ 지도</button>`;
     else btns = `<button class="btn primary" id="r-again">다시 하기</button><button class="btn" id="r-review">🔍 복기 보기</button>${info.n > 1 ? '<button class="btn" id="r-easy">쉬운 판 몸풀기</button>' : ''}${sm.helperSuggest ? '<button class="btn" id="r-helper">🐢 도우미 켜고 다시</button>' : ''}<button class="btn" id="r-map">🗺️ 지도</button>`;
-  } else if (ctx.mode === 'local') btns = `<button class="btn primary big" id="r-swap">흑백 바꿔서 한 판 더</button><button class="btn" id="r-review2">🔍 수순 보기</button><button class="btn" id="r-home">처음으로</button>`;
+  } else if (ctx.mode === 'local') btns = `<button class="btn primary big" id="r-swap">흑백 바꿔서 한 판 더</button>${ctx.cfg.magic ? '' : '<button class="btn" id="r-review2">🔍 수순 보기</button>'}<button class="btn" id="r-home">처음으로</button>`;
   else btns = `<div class="praise">칭찬 스티커 보내기: ${PRAISE.map((t, i) => `<button class="chip" data-pr="${i}">${t}</button>`).join('')}</div>
     <button class="btn primary big" id="r-re">🔁 한 판 더</button><button class="btn" id="r-review2">🔍 수순 보기</button><button class="btn" id="r-lobby">대전실로</button>`;
   const panel = document.createElement('div'); panel.className = 'result-panel ' + outcome;
   panel.innerHTML = `<h2>${title}</h2>${starsHtml}
     ${sm.xp ? `<div class="res-xp"><span id="r-lv">Lv.${sm.xp.from}</span><div class="xpbar big"><i id="r-xpbar" style="width:${Math.round(100 * sm.xp.fromXp / xpNeed(sm.xp.from))}%"></i></div><b>+${sm.xp.gained}</b></div>` : ''}
-    ${rt}${local}${others}${outcome === 'lose' && sm.cheer && ctx.mode !== 'local' ? `<p class="cheer">🐢 ${esc(sm.cheer)}</p>` : ''}
+    ${rt}${local}${others}${outcome === 'lose' && sm.cheer && ctx.mode !== 'local' ? `<p class="cheer">🐢 ${esc(sm.cheer)}</p>` : ''}${nice}${achs}
     <div class="res-btns">${btns}</div>`;
   box.appendChild(panel);
-  if (ctx.mode === 'ai' && sm.stars) setTimeout(() => { for (let i = 0; i < sm.stars; i++) setTimeout(() => sound.play('star', { rate: 1 + i * 0.12 }), i * 350); }, 300);
-  animateXP(sm.xp, p);
-  if (sm.rating?.promoted) setTimeout(() => promoFx(sm.rating, true), 1600);
-  else if (sm.rating?.demoted) setTimeout(() => promoFx(sm.rating, false), 1600);
-  setTimeout(() => showAchievements(sm.ach), 2000);
-  if (ctx.mode === 'local') setTimeout(() => sm.others.forEach(o => o.pp.pid !== p.pid && showAchievements(o.ach, o.pp)), 3200);
+  if (ctx.mode === 'ai' && sm.stars) setTimeout(() => { for (let i = 0; i < sm.stars; i++) setTimeout(() => live() && sound.play('star', { rate: 1 + i * 0.12 }), i * 350); }, 300);
+  animateXP(sm.xp, p, live);
+  if (sm.rating?.promoted) setTimeout(() => live() && promoFx(sm.rating, true), 1600);
+  else if (sm.rating?.demoted) setTimeout(() => live() && promoFx(sm.rating, false), 1600);
+  if (ctx.mode === 'local') setTimeout(() => showAchievements(sm.ach), 2000); else if (sm.ach?.length) setTimeout(() => live() && sound.play('achieve', { vol: 0.7 }), 1300);
+  if (ctx.mode === 'local') setTimeout(() => sm.others.forEach(o => o.pp && o.pp.pid !== p.pid && showAchievements(o.ach, o.pp)), 3200);
   sound.bgm(outcome === 'win' ? 'clear_loop' : outcome === 'lose' ? 'fail_loop' : 'clear_loop');
   const on = (id, f) => { const b = $('#' + id); if (b) b.onclick = f; };
-  on('r-next', () => startAI(info.n + 1));
-  on('r-again', () => startAI(info.n));
-  on('r-helper', () => startAI(info.n, { helper: true }));
+  // 보스 바로 도전은 다시 할 때도 이어지고, 새 월드·새 종류의 첫 단계는 교실과 설명을 거친다
+  const again = { skip: ctx.skip };
+  on('r-next', () => needsIntro(info.n + 1) ? stageModal(info.n + 1) : startAI(info.n + 1));
+  on('r-again', () => startAI(info.n, again));
+  on('r-helper', () => startAI(info.n, { ...again, helper: true }));
   on('r-easy', () => startAI(Math.max(1, info.n - 1)));
   on('r-map', () => leaveGameScreen());
   on('r-home', () => { G?.destroy(); G = null; setSad(false); go('home'); });
@@ -935,13 +1113,16 @@ function showResult(g, ctx, outcome, sm, winnerName) {
 }
 const PRAISE = ['멋진 수비!', '끝까지 최고!', '그 공격 대단해!', '재밌었어!', '또 하자!'];
 
-async function animateXP(x, p) {
+const NICE = { double: '한 번에 두 곳을 노렸어요', open4: '열린 4를 만들었어요', block4: '상대의 4를 막아 냈어요', open3: '열린 3을 만들었어요', block3: '상대의 열린 3을 막았어요' };
+async function animateXP(x, p, live = () => true) {
   if (!x) return;
   const bar = $('#r-xpbar'), lv = $('#r-lv'); if (!bar) return;
   await wait(700);
   let level = x.from;
   for (const L of x.levels) {
+    if (!live()) return;
     bar.style.transition = 'width .6s'; bar.style.width = '100%'; await wait(650);
+    if (!live()) return;
     level = L; if (lv) lv.textContent = 'Lv.' + level;
     bar.style.transition = 'none'; bar.style.width = '0%'; void bar.offsetWidth;
     levelUpFx(L, x.rewards.filter(r => LEVEL_REWARDS[L] === r), p);
@@ -982,8 +1163,8 @@ async function doReview(g, ctx) {
   const p = P();
   const m = modal(`<h2>🔍 복기 중…</h2><p>어디서 바뀌었는지 찾고 있어요 🐢</p>`, { dismiss: false });
   let r = null;
-  try { r = await askAI({ type: 'review', state: { size: g.size, rocks: g.rocks, moves: g.b.moves.map(x => x.slice()) }, me: humanColor(), startPly: g.preCount }); } catch (e) {}
-  m.close();
+  try { r = await askAI({ type: 'review', state: { size: g.size, rocks: g.rocks, moves: g.b.moves.map(x => x.slice()) }, me: humanColor(), startPly: g.preCount, rule: g.rule }); } catch (e) {}
+  m.close(); if (G !== g) return;
   p.stats.reviews++; const got = checkAchievements(p, null); save(); showAchievements(got);
   replayView(g, r);
 }
@@ -1009,11 +1190,12 @@ function replayView(g, r) {
   $('#rv-next', m.el).onclick = () => { if (k < moves.length) { k++; show(); } };
   const rp = $('#rv-replay', m.el);
   if (rp) rp.onclick = () => {
+    if (G !== g) return;
     m.close(); rv.destroy();
     const pp = P(); pp.stats.replays++; const got = checkAchievements(pp, null); save(); showAchievements(got);
     const info = gctx.info, L = limitsFor(info.n), hc = humanColor();
-    const players = { [hc]: { kind: 'human', name: pp.name, avatar: pp.avatar, photo: myPhoto(pp), profile: pp }, [3 - hc]: { kind: 'ai', name: info.foe.name, avatar: info.foe.emoji } };
-    const ng = new Game({ mode: 'ai', size: g.size, rocks: g.rocks, pre: moves.slice(0, r.ply), players, stage: info.n, personality: info.foe.personality, undoMax: L.undo, hintMax: L.hint });
+    const players = { [hc]: { kind: 'human', name: pp.name, avatar: pp.avatar, photo: myPhoto(pp), profile: pp }, [3 - hc]: { kind: 'ai', name: info.foe.name, avatar: info.foe.emoji, img: info.foe.img } };
+    const ng = new Game({ rule: g.rule, speed: info.speed,  mode: 'ai', size: g.size, rocks: g.rocks, pre: moves.slice(0, r.ply), players, stage: info.n, personality: info.foe.personality, undoMax: L.undo, hintMax: L.hint });
     ng.turn = hc; ng.assisted = true;
     startGame(ng, { ...gctx, helper: true });
     toast('🔁 그 장면부터 다시! 이번엔 파란 자리를 생각해 봐');
@@ -1022,11 +1204,12 @@ function replayView(g, r) {
 }
 
 // ---------------- 쉬기 알림
-async function maybeRest() {
+async function maybeRest(g) {
   const min = S.settings.restMin; if (!min) return;
   const total = playMs + (Date.now() - playT0);
   if (total < Math.max(restNext, min * 60000)) return;
   await wait(3500);
+  if (G !== g) return; // 벌써 새 판을 시작했으면 그 판이 끝난 뒤에
   const p = P();
   const m = modal(`<div class="rest"><div class="rest-av">${avatarOf(p)}<span class="rest-guide">${guideFace('clap')}</span></div><h2>${Math.round(total / 60000)}분 동안 열심히 했어요!</h2>
     <p>눈도 쉬고 몸도 쭉 펴 볼까요? 🙆</p><ol class="stretch"><li>👀 먼 곳 바라보기</li><li>🙆 팔 쭉 펴기</li><li>💧 물 한 모금</li></ol>
@@ -1035,6 +1218,7 @@ async function maybeRest() {
   if (v === 'rest') {
     p.stats.rests++; playMs = 0; restNext = 0; playT0 = Date.now();
     const got = checkAchievements(p, null); save(); showAchievements(got);
+    if (G && G !== g && !G.over) return; // 창이 떠 있는 사이 온라인 새 판이 시작됐으면 그 판은 두게 한다
     G?.destroy(); G = null; setSad(false); go('home'); toast('잘 쉬고 와요! 진행은 다 저장됐어요 💾');
   } else { restNext = total + 5 * 60000; }
 }
@@ -1043,28 +1227,31 @@ async function maybeRest() {
 SCREENS.local = () => {
   const p = P(); sound.bgm('title'); homeScene();
   const list = profiles();
-  let size = 15, bp = p.pid, wp = list.find(x => x.pid !== p.pid)?.pid || 'guest', ranked = false, speed = 0;
+  let size = 15, bp = p.pid, wp = list.find(x => x.pid !== p.pid)?.pid || 'guest', ranked = false, speed = 0, magic = false;
   const opt = (sel) => list.map(x => `<option value="${x.pid}" ${x.pid === sel ? 'selected' : ''}>${esc(x.avatar)} ${esc(x.name)}</option>`).join('') + `<option value="guest" ${sel === 'guest' ? 'selected' : ''}>🙂 손님</option>`;
   app.innerHTML = `<div class="panel">
     <div class="topbar"><button class="btn-icon" id="back">◀</button><h2>👫 둘이 하기</h2><span></span></div>
     <label class="field">⚫ 흑 (먼저 둬요)<select id="bp">${opt(bp)}</select></label>
     <label class="field">⚪ 백<select id="wp">${opt(wp)}</select></label>
+    <div class="field">놀이<div class="seg" id="gm"><button class="on" data-g="plain">오목</button><button data-g="magic">✨ 마법 오목</button></div></div>
+    <div id="gmcard" hidden>${ruleCard('magic')}<p class="hint-text">내 차례에 마법 하나를 쓰고 돌도 하나 놓아요. 마법을 쓴 차례에는 다섯을 못 만들어요. 얼음은 상대가 두 번 두면 녹아요. 놀이로만 하는 판이라 점수와 기록에는 남지 않아요.</p></div>
     <div class="field">판 크기<div class="seg" id="sz">${[9, 11, 13, 15].map(s => `<button class="${s === size ? 'on' : ''}" data-s="${s}">${s}줄</button>`).join('')}</div></div>
     <div class="field">한 수 시간<div class="seg" id="sp">${[[0, '없음'], [60, '60초'], [30, '30초']].map(([s, t]) => `<button class="${s === speed ? 'on' : ''}" data-t="${s}">${t}</button>`).join('')}</div></div>
-    <label class="check"><input type="checkbox" id="rk"> 🏅 랭크전 (두 사람 모두 프로필이면 대전 점수가 바뀌어요)</label>
+    <label class="check" id="rkl"><input type="checkbox" id="rk"> 🏅 랭크전 (두 사람 모두 프로필이면 대전 점수가 바뀌어요)</label>
     <button class="btn primary big" id="go">시작! ▶</button>
     <p class="hint-text">가족 한 명씩 프로필을 만들어 두면 둘이 하기에서도 점수와 경험치가 쌓여요.</p></div>`;
   $('#back').onclick = () => go('home');
+  $('#gm').onclick = e => { const b = e.target.closest('[data-g]'); if (!b) return; magic = b.dataset.g === 'magic'; $$('#gm button').forEach(x => x.classList.toggle('on', x === b)); $('#gmcard').hidden = !magic; $('#rkl').style.display = magic ? 'none' : ''; };
   $('#sz').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; size = +b.dataset.s; $$('#sz button').forEach(x => x.classList.toggle('on', x === b)); };
   $('#sp').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; speed = +b.dataset.t; $$('#sp button').forEach(x => x.classList.toggle('on', x === b)); };
   $('#go').onclick = () => {
-    bp = $('#bp').value; wp = $('#wp').value; ranked = $('#rk').checked;
+    bp = $('#bp').value; wp = $('#wp').value; ranked = !magic && $('#rk').checked;
     if (bp === wp && bp !== 'guest') { toast('서로 다른 사람을 골라요'); return; }
     const mk = id => { if (id === 'guest') return { name: '손님', avatar: '🙂', profile: null }; const x = S.profiles[id]; return { name: x.name, avatar: x.avatar, photo: myPhoto(x), profile: x }; };
     const black = mk(bp), white = mk(wp);
     const rk = ranked && black.profile && white.profile;
     if (ranked && !rk) toast('손님이 있으면 친선전으로 해요');
-    startLocal({ black, white, size, speed, ranked: rk, startR: rk ? { 1: black.profile.rating.r, 2: white.profile.rating.r } : null });
+    startLocal({ black, white, size, speed, magic, ranked: rk, startR: rk ? { 1: black.profile.rating.r, 2: white.profile.rating.r } : null });
   };
 };
 
@@ -1099,7 +1286,7 @@ SCREENS.lobby = () => {
     <p class="hint-text">온라인 대전은 구글 파이어베이스로 연결돼요. 이 링크로 들어온 사람끼리 서로 보이고 대전할 수 있어요.</p></div>`;
   $('#back').onclick = () => go('home');
   $('#share').onclick = shareLink;
-  app.addEventListener('click', e => { const b = e.target.closest('[data-ch]'); if (b) challenge(b.dataset.ch); });
+  app.onclick = e => { const b = e.target.closest('[data-ch]'); if (b) challenge(b.dataset.ch); };
   cleanups.push(online.on('members', render), online.on('state', render));
   render();
 };
@@ -1110,7 +1297,9 @@ async function shareLink() {
   try { await navigator.clipboard.writeText(url); toast('🔗 링크를 복사했어요!'); } catch (e) { modal(`<p>이 링크를 보내 주세요:</p><input class="copy" value="${esc(url)}" readonly><div class="row"><button class="btn" data-v="ok">닫기</button></div>`); }
 }
 const canAsk = m => m && m.online && (m.s === 'idle' || m.s === 'adventure');
-async function challenge(pid) {
+let asking = false;
+async function challenge(pid) { if (asking) return; asking = true; try { await challengeIn(pid); } finally { asking = false; } }
+async function challengeIn(pid) {
   const p = P(), m = online.list().find(x => x.pid === pid); if (!m) return;
   if (!(canAsk(m))) {
     const why = !m.online ? '지금 접속해 있지 않아요.' : m.s === 'playing' ? '지금 다른 대국 중이에요.' : '지금은 신청을 받지 않아요.';
@@ -1210,16 +1399,40 @@ function setupOnlineGame() {
     else if (m.t === 'emo') emoteShow(3 - og.myColor, m.k);
     else if (m.t === 'praise') { sound.play('achieve'); toast(`💐 ${esc(og.players[og.oppPid].name)}: "${esc(PRAISE[m.k] || '')}"`, 3500); }
     else if (m.t === 're') { online.gotRematch(); toast('🔁 친구가 한 판 더 하재요!'); }
+    else if (m.t === 'dc') { if (!g.over && !claiming) g.finish({ winner: 3 - og.myColor, reason: 'disconnect' }); } // 내가 1분 넘게 안 보여 상대가 먼저 이겼다
+    else if (m.t === 'bye' && !g.over) {
+      if (g.b.moves.length) g.finish({ winner: og.myColor, reason: 'resign', loser: 3 - og.myColor });
+      else { toast('친구가 첫 수를 두기 전에 나갔어요. 이 판은 없던 걸로 할게요', 3600); leaveGameScreen(); }
+    }
     else if (m.t === 'bye') { if (g.over) { toast('친구가 대전실로 나갔어요'); const b = $('#r-re'); if (b) { b.disabled = true; b.textContent = '친구가 나갔어요'; } } }
   });
-  const ping = setInterval(() => {
+  // 1분 동안 소식이 없을 때: 내 연결이 살아 있는 쪽만 이긴다. 서버에 먼저 적은 한쪽만 이기고, 내 인터넷이 끊겼으면 비긴 판으로 끝낸다
+  let claiming = false, lastTick = Date.now();
+  const GONE = 60000;
+  const ping = setInterval(async () => {
     if (G !== g) return clearInterval(ping);
+    const now = Date.now();
+    // 화면이 꺼져 있다 돌아왔으면 그동안은 세지 않고 다시 기다린다
+    if (now - lastTick > 20000) online.lastSeen[og.oppPid] = now;
+    lastTick = now;
+    if (g.over) { online.send({ t: 'ping' }); return; }
+    const tm = $('#turnmsg');
+    if (online.state !== 'on') {
+      const down = now - (online.downAt || now);
+      if (tm) tm.textContent = `📶 내 인터넷이 끊겼어요. 다시 연결하는 중… (${Math.max(0, Math.round((GONE - down) / 1000))}초)`;
+      online.lastSeen[og.oppPid] = now;
+      if (down > GONE) g.finish({ winner: 0, reason: 'disconnect' });
+      return;
+    }
     online.send({ t: 'ping' });
-    if (!g.over) {
-      const since = Date.now() - (online.lastSeen[og.oppPid] || Date.now());
-      const tm = $('#turnmsg');
-      if (since > 20000 && tm) tm.textContent = `📶 친구 연결 확인 중… (${Math.max(0, 60 - Math.round(since / 1000))}초)`;
-      if (since > 60000) { g.finish({ winner: og.myColor, reason: 'disconnect' }); }
+    const since = now - (online.lastSeen[og.oppPid] || now);
+    if (since > 20000 && tm) tm.textContent = `📶 친구 연결 확인 중… (${Math.max(0, Math.round((GONE - since) / 1000))}초)`;
+    if (since > GONE && !claiming) {
+      claiming = true;
+      const who = await online.claimAbsent();
+      claiming = false;
+      if (G !== g || g.over || !who) return;
+      g.finish({ winner: who === 'me' ? og.myColor : who === 'opp' ? 3 - og.myColor : 0, reason: 'disconnect' });
     }
   }, 5000);
   cleanups.push(off, () => clearInterval(ping));
@@ -1273,7 +1486,7 @@ SCREENS.custom = () => {
     items = `<button class="cus ${!p.equip.title ? 'on' : ''}" data-k="title" data-v="">🏷️<b>레벨 칭호 자동</b></button>` + all.map(t => `<button class="cus ${p.equip.title === t ? 'on' : ''}" data-k="title" data-v="${esc(t)}">🏷️<b>${esc(t)}</b></button>`).join('');
   }
   if (cusTab === 'scene') items = `<p class="hint-text full">좋아하는 무대를 3개까지 고르면 그 무대들만 나와요. 안 고르면 열린 무대 중에서 골고루 나와요.</p>` + SCENES.map(s => { const ok = has(p, 'scene', s.id); const fav = p.favScenes.includes(s.id);
-    return `<button class="cus scene ${fav ? 'on' : ''} ${ok ? '' : 'locked'}" data-k="scene" data-v="${s.id}"><span class="cus-scene" style="background:${s.sky}">${s.deco[0]?.[0] || ''}</span><b>${esc(s.name)}</b>${ok ? (fav ? '<small>❤️ 좋아요</small>' : '') : `<small>🔒 ${esc(lvOf('scene', s.id))}</small>`}</button>`; }).join('');
+    return `<button class="cus cus-stage ${fav ? 'on' : ''} ${ok ? '' : 'locked'}" data-k="scene" data-v="${s.id}"><span class="cus-scene" style="background:${s.sky}">${s.deco[0]?.[0] || ''}</span><b>${esc(s.name)}</b>${ok ? (fav ? '<small>❤️ 좋아요</small>' : '') : `<small>🔒 ${esc(lvOf('scene', s.id))}</small>`}</button>`; }).join('');
   app.innerHTML = `<div class="panel"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>🎨 꾸미기</h2><span></span></div>
     <div class="tabs">${tabs.map(([k, t]) => `<button class="${k === cusTab ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
     <div class="cus-grid">${items}</div></div>`;
