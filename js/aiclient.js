@@ -14,9 +14,9 @@ function ensure() {
 async function fallback(msg) {
   const core = await import('./engine/core.js'), ai = await import('./engine/ai.js'), lv = await import('./engine/levels.js');
   const b = core.boardFromState(msg.state);
-  if (msg.type === 'move') return ai.chooseMove(b, msg.me, msg.anchor ? lv.paramsAt(msg.anchor, msg.personality) : lv.paramsForStage(msg.stage, msg.personality), msg.seed);
-  if (msg.type === 'hint') return ai.hint(b, msg.me);
-  if (msg.type === 'review') return ai.review(msg.state.moves, msg.state.size, msg.state.rocks || [], msg.me, core.createBoard, msg.startPly || 0);
+  if (msg.type === 'move') return ai.chooseMove(b, msg.me, msg.anchor ? lv.paramsAt(msg.anchor, msg.personality) : lv.paramsForStage(msg.stage, msg.personality, Math.random(), msg.ease || 0), msg.seed, msg.bans || []);
+  if (msg.type === 'hint') return ai.hint(b, msg.me, msg.bans || []);
+  if (msg.type === 'review') return ai.review(msg.state.moves, msg.state.size, msg.state.rocks || [], msg.me, core.createBoard, msg.startPly || 0, msg.rule || null);
 }
 export function askAI(msg) {
   const w = ensure();

@@ -10,12 +10,12 @@ self.onmessage = (e) => {
     const b = boardFromState(state);
     let result;
     if (type === 'move') {
-      const P = e.data.anchor ? paramsAt(e.data.anchor, e.data.personality) : paramsForStage(e.data.stage, e.data.personality, Math.random());
-      result = chooseMove(b, me, P, e.data.seed || (Date.now() & 0xffffff));
+      const P = e.data.anchor ? paramsAt(e.data.anchor, e.data.personality) : paramsForStage(e.data.stage, e.data.personality, Math.random(), e.data.ease || 0);
+      result = chooseMove(b, me, P, e.data.seed || (Date.now() & 0xffffff), e.data.bans || []);
     } else if (type === 'hint') {
-      result = hint(b, me);
+      result = hint(b, me, e.data.bans || []);
     } else if (type === 'review') {
-      result = review(state.moves, state.size, state.rocks || [], me, createBoard, e.data.startPly || 0);
+      result = review(state.moves, state.size, state.rocks || [], me, createBoard, e.data.startPly || 0, e.data.rule || null);
     }
     self.postMessage({ id, ok: true, result, ms: Date.now() - t0 });
   } catch (err) {
