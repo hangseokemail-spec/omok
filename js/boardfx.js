@@ -275,7 +275,7 @@ export const SCENES = {
   stars: {
     n: 3, ms: [3300, 2500],
     mid(g, q) { // 판에 밤이 내린다. 이긴 다섯은 그 위에 다시 그려져 또렷하다
-      const al = Math.min(1, q.el / 350) * fadeOut(q.el, q.ms, 500); g.save(); g.globalAlpha = al * (q.d.win ? .62 : .52); g.fillStyle = q.d.win ? '#1b2152' : '#33415f'; g.fillRect(0, 0, q.view.px, q.view.px); g.restore();
+      const al = Math.min(1, q.el / 350) * fadeOut(q.el, q.ms, 500); g.save(); g.globalAlpha = al * (q.d.win ? .8 : .66); g.fillStyle = q.d.win ? '#1b2152' : '#33415f'; g.fillRect(0, 0, q.view.px, q.view.px); g.restore();
       for (let i = 0; i < 26; i++) { g.globalAlpha = al * (.35 + .5 * Math.abs(Math.sin((q.still ? 0 : q.el) / 420 + i * 1.7))); dot(g, rnd(q.seed, i) * q.view.px, rnd(q.seed, i + 50) * q.view.px, q.view.px * (.002 + .003 * rnd(q.seed, i + 90)), '#fff'); }
       g.globalAlpha = 1;
     },

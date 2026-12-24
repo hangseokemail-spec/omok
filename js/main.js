@@ -862,7 +862,7 @@ async function onEnd(r) {
     sound.bgm(null); await beat(300); if (!stay()) return;
     // 별자리가 다 이어진 뒤에 축하한다. 두 번째 판부터는 짧다
     const show = view.setWin(r.line, { sad: outcome === 'lose' });
-    await beat(show * (outcome === 'win' ? 0.55 : 0.28)); if (!stay()) return;
+    await beat(show * (outcome === 'win' ? 0.68 : 0.28)); if (!stay()) return;
   }
   if (outcome === 'win') await celebrate(g, ctx, r, summary, winnerName, beat);
   else if (outcome === 'lose') await sadness(g, ctx, r, summary, beat);
@@ -892,14 +892,14 @@ async function celebrate(g, ctx, r, sm, winnerName, beat) {
   shake($('.board-area'));
   // 폭죽은 이긴 줄 가운데에서
   const bx = view.cv.getBoundingClientRect(), mid = r.line?.[2];
-  burst({ n: 110, chars: eff.chars, x: mid ? bx.left + (mid[0] + 0.5) * view.cell : innerWidth / 2, y: mid ? bx.top + (mid[1] + 0.5) * view.cell : innerHeight / 2 });
+  burst({ n: mid ? 60 : 110, chars: eff.chars, x: mid ? bx.left + (mid[0] + 0.5) * view.cell : innerWidth / 2, y: mid ? bx.top + (mid[1] + 0.5) * view.cell : innerHeight / 2 });
   const later = (f, ms) => setTimeout(() => { if (stay() && !$('.result-panel')) f(); }, ms);
   later(() => burst({ n: 70, chars: sc.celebrate, x: innerWidth * 0.2, y: innerHeight * 0.5 }), 350);
   later(() => burst({ n: 70, chars: sc.celebrate, x: innerWidth * 0.8, y: innerHeight * 0.5 }), 600);
   later(() => shower(eff.chars || sc.celebrate, 50), 900);
   showPose(plFace(winP), ctx.mode === 'local' ? `${esc(winnerName)} 승리!` : r.reason === 'resign' ? '상대가 기권했어요!' : r.reason === 'disconnect' ? '친구가 나갔어요' : '승리!', 'win ' + (eq.pose || 'jump'));
   if (sm?.stamps) sm.stamps.forEach((s, i) => later(() => stamp(s), 500 + i * 600));
-  await beat(2300);
+  await beat(r.line ? 1900 : 2300);
 }
 async function sadness(g, ctx, r, sm, beat) {
   const p = P(), stay = () => G === g;

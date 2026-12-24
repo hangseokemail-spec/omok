@@ -228,7 +228,8 @@ export class BoardView {
     }
     for (const L of [this.hl.warnLook, this.hl.look]) if (L) this.lookOver(L, pulse);
     for (const q of this.glows) this.glowLine(q, t);
-    for (const d of this.dust) { const k = (t - d.t0) / 260; if (k < 0) continue; g.fillStyle = `rgba(150,110,60,${0.5 * (1 - k)})`; g.beginPath(); g.arc(this.pos(d.x) + Math.cos(d.a) * c * (0.42 + d.v * k), this.pos(d.y) + Math.sin(d.a) * c * (0.42 + d.v * k), c * 0.07 * (1 - k * 0.5), 0, 6.283); g.fill(); }
+    // 화면이 잠깐 밀리면 지난 먼지가 남아 있을 수 있어 k >= 1도 거른다
+    for (const d of this.dust) { const k = (t - d.t0) / 260; if (k < 0 || k >= 1) continue; g.fillStyle = `rgba(150,110,60,${0.5 * (1 - k)})`; g.beginPath(); g.arc(this.pos(d.x) + Math.cos(d.a) * c * (0.42 + d.v * k), this.pos(d.y) + Math.sin(d.a) * c * (0.42 + d.v * k), c * 0.07 * (1 - k * 0.5), 0, 6.283); g.fill(); }
     // 마지막 수
     const lm = moves[moves.length - 1];
     if (lm && !this.win && !this.showNumbers && !(this.rule && !this.viewMoves && inInk(this.rule, lm[0], lm[1]))) { g.fillStyle = '#ff3b5c'; g.beginPath(); g.arc(this.pos(lm[0]), this.pos(lm[1]), c * 0.11, 0, 6.283); g.fill(); }
@@ -237,18 +238,18 @@ export class BoardView {
       const dt = t - this.win.t0, sad = this.win.sad, step = sad ? 150 : 90, ms = sad ? 360 : 260, still = calm();
       const L = this.win.line;
       this.fx.each('mid', g, t);
+      g.save(); g.shadowColor = sad ? '#9fbcff' : '#ffd700'; g.shadowBlur = Math.min(sad ? 8 : 18, c * 0.6);
+      g.strokeStyle = sad ? 'rgba(190,210,255,.9)' : 'rgba(255,215,0,.95)'; g.lineWidth = c * (sad ? 0.1 : 0.16); g.lineCap = 'round';
+      const shown = Math.min(L.length, Math.floor(dt / step) + 1);
+      const link = () => { g.beginPath(); g.moveTo(this.pos(L[0][0]), this.pos(L[0][1])); for (let i = 1; i < shown; i++) g.lineTo(this.pos(L[i][0]), this.pos(L[i][1])); if (shown > 1) g.stroke(); };
+      link();
+      for (let i = 0; i < shown; i++) this.ring(L[i][0], L[i][1], sad ? '#c3d4ff' : '#ffd700', 0.5, sad ? 3 : 4);
+      g.restore();
       L.forEach(([x, y], i) => { // 다섯 돌이 차례로 뛴다. 진 판에서는 고개를 숙이듯 살짝 눌린다
         const e = dt - i * step, h = !still && e >= 0 && e < ms ? Math.sin(3.14 * e / ms) : 0;
         this.stoneAt(x, y, b.cells[y * n + x], 1 + (sad ? -0.1 : 0.28) * h, false, 0, sad ? c * 0.08 * h : -c * 0.55 * h);
       });
-      g.save(); g.shadowColor = sad ? '#9fbcff' : '#ffd700'; g.shadowBlur = sad ? 8 : 18;
-      g.strokeStyle = sad ? 'rgba(190,210,255,.9)' : 'rgba(255,215,0,.95)'; g.lineWidth = c * (sad ? 0.1 : 0.16); g.lineCap = 'round';
-      const shown = Math.min(L.length, Math.floor(dt / step) + 1);
-      g.beginPath(); g.moveTo(this.pos(L[0][0]), this.pos(L[0][1]));
-      for (let i = 1; i < shown; i++) g.lineTo(this.pos(L[i][0]), this.pos(L[i][1]));
-      if (shown > 1) g.stroke();
-      for (let i = 0; i < shown; i++) this.ring(L[i][0], L[i][1], sad ? '#c3d4ff' : '#ffd700', 0.5, sad ? 3 : 4);
-      g.restore();
+      g.save(); g.lineCap = 'round'; g.strokeStyle = sad ? 'rgba(170,195,255,.85)' : 'rgba(255,215,0,.95)'; g.lineWidth = c * (sad ? 0.07 : 0.1); link(); g.restore(); // 빛은 돌 아래, 이은 선은 돌 위
     }
     if (!this.win) this.drawOver(t, pulse);
     // 마법 오목: 고를 수 있는 칸
@@ -294,7 +295,7 @@ export class BoardView {
       g.rotate(Math.atan2(j.dy, j.dx)); g.strokeStyle = '#fff'; g.lineWidth = Math.max(2.5, c * 0.12); g.lineCap = g.lineJoin = 'round';
       g.beginPath(); g.moveTo(-c * 0.2, 0); g.lineTo(c * 0.2, 0); g.moveTo(c * 0.04, -c * 0.16); g.lineTo(c * 0.2, 0); g.lineTo(c * 0.04, c * 0.16); g.stroke(); g.restore();
     }
-    if (!r.warn) return;
+    if (!r.warn || this.win) return;
     const X = this.pos(r.warn.x), Y = this.pos(r.warn.y), h = r.kind === 'ink' ? c * 1.46 : c * 0.46;
     g.save(); g.setLineDash([c * 0.2, c * 0.14]); g.lineWidth = Math.max(2, c * 0.08);
     g.strokeStyle = r.kind === 'ink' ? 'rgba(80,55,130,.9)' : 'rgba(150,80,20,.9)'; g.fillStyle = r.kind === 'ink' ? `rgba(80,55,130,${0.1 + 0.12 * pulse})` : `rgba(120,65,20,${0.2 + 0.2 * pulse})`;
