@@ -3,11 +3,15 @@ import { EMPTY, BLACK, WHITE, ROCK } from './engine/core.js';
 import { inInk } from './engine/rules.js';
 import { STONES, BOARDS } from './data.js';
 import { S } from './store.js';
+import { BoardFx } from './boardfx.js';
+import { calm } from './fx.js';
 
 const HOSHI = { 9: [[2, 2], [6, 2], [2, 6], [6, 6], [4, 4]], 11: [[2, 2], [8, 2], [2, 8], [8, 8], [5, 5]], 13: [[3, 3], [9, 3], [3, 9], [9, 9], [6, 6]], 15: [[3, 3], [11, 3], [3, 11], [11, 11], [7, 7]] };
 const ease = t => 1 - Math.pow(1 - t, 3);
 // 돌이 판에 착 붙는 크기 변화: 1.20 → 0.94 → 1.04 → 1 (170ms)
 const DROP = [[0, 1.2], [0.45, 0.94], [0.75, 1.04], [1, 1]];
+// 넷을 막는 돌: 높은 데서 내려꽂혀(95ms) 눌렸다 펴진다
+const SLAM = [[0, 2.3], [0.34, 0.86], [0.6, 1.08], [1, 1]];
 const along = (keys, k) => { for (let i = 1; i < keys.length; i++) if (k <= keys[i][0]) { const [t0, a] = keys[i - 1], [t1, b] = keys[i]; return a + (b - a) * (k - t0) / (t1 - t0); } return keys[keys.length - 1][1]; };
 const HOLD_MS = 180, LOUPE = 108, LOUPE_UP = 72; // 180ms 누르고 있으면 손가락 위에 3×3칸 돋보기
 
@@ -19,6 +23,7 @@ export class BoardView {
     this.cx = this.cv.getContext('2d');
     this.b = null; this.anims = []; this.hl = {}; this.ghost = null; this.locked = false; this.win = null; this.showNumbers = false; this.viewMoves = null;
     this.stone = STONES[0]; this.skin = BOARDS[0];
+    this.fx = new BoardFx(this);
     this.dust = []; this.glows = []; this.rule = null; this.spells = null; this.onPick = null; this.marks = null; this.press = null;
     this.cv.addEventListener('pointerdown', e => this.down(e));
     this.cv.addEventListener('pointermove', e => { if (this.press) this.drag(e); else if (e.pointerType === 'mouse') this.hover(e); });
@@ -28,14 +33,14 @@ export class BoardView {
     this.cv.addEventListener('pointerleave', () => { if (!this.press && this.ghost && this.ghost.hover) { this.ghost = null; this.draw(); } });
     this.ro = new ResizeObserver(() => this.layout()); this.ro.observe(wrap);
   }
-  destroy() { this.cancelPress(); this.ro.disconnect(); cancelAnimationFrame(this.raf); }
+  destroy() { this.dead = true; this.cancelPress(); this.fx.destroy(); this.ro.disconnect(); cancelAnimationFrame(this.raf); }
   setSkins(stoneId, boardId) {
     this.stone = STONES.find(s => s.id === stoneId) || STONES[0];
     this.skin = BOARDS.find(s => s.id === boardId) || BOARDS[0];
     this.cv.style.background = this.skin.bg;
     this.draw();
   }
-  setBoard(b) { this.b = b; this.win = null; this.anims = []; this.dust = []; this.glows = []; this.hl = {}; this.ghost = null; this.layout(); }
+  setBoard(b) { this.b = b; this.win = null; this.anims = []; this.dust = []; this.glows = []; this.hl = {}; this.ghost = null; this.fall = 0; this.fx.clear(); this.layout(); }
   layout() {
     if (!this.b) return;
     const r = this.wrap.getBoundingClientRect();
@@ -44,6 +49,7 @@ export class BoardView {
     this.px = size; this.dpr = dpr;
     this.cv.width = size * dpr; this.cv.height = size * dpr; this.cv.style.width = size + 'px'; this.cv.style.height = size + 'px';
     this.cell = size / this.b.size;
+    this.fx.layout();
     this.draw();
   }
   tapDouble() {
@@ -114,11 +120,12 @@ export class BoardView {
     g.strokeStyle = this.ghost ? '#d9466c' : 'rgba(90,70,60,.5)'; g.lineWidth = 6; g.beginPath(); g.arc(LOUPE, LOUPE, LOUPE * 0.36, 0, 6.283); g.stroke();
   }
   // 돌 놓기: 눌렸다 펴지고, 먼지 여섯 알이 옆으로 튀고, 이웃 돌이 살짝 움찔한다. from이 있으면 젤리에서 미끄러져 온다
-  drop(x, y, { from = null } = {}) {
+  drop(x, y, { from = null, slam = false } = {}) {
     const t0 = performance.now();
-    this.anims.push({ x, y, t0, ms: from ? 330 : 170, from });
-    if (!S.settings.reduceMotion) {
-      const at = t0 + (from ? 160 : 0);
+    slam = slam && !from && !calm();
+    this.anims.push({ x, y, t0, ms: from ? 330 : slam ? 280 : 170, from, slam });
+    if (!calm()) {
+      const at = t0 + (from ? 160 : slam ? 95 : 0);
       for (let i = 0; i < 6; i++) { const a = i * 1.047 + Math.random() * 0.6; this.dust.push({ x, y, a, v: 0.5 + Math.random() * 0.35, t0: at }); }
       this.nudge = { x, y, t0: at };
     }
@@ -126,7 +133,10 @@ export class BoardView {
   }
   // 줄이 자랄 때 빛이 한 번 지나간다
   glow(line, strong) { this.glows.push({ line, t0: performance.now(), ms: strong ? 620 : 420, strong }); this.kick(); }
-  setWin(line, t0 = performance.now()) { this.win = { line, t0 }; this.kick(); }
+  // 이긴 줄: 돌이 차례로 뛰고 별자리가 된다. 진 판(sad)은 낮고 느리게
+  setWin(line, { sad = false } = {}) { const t0 = performance.now(); this.fx.clear(); this.win = { line, t0, sad }; this.fx.play('stars', { line, win: !sad }); this.kick(); return this.fx.list[0]?.ms || 900; }
+  // 무르기: 돌아가기 전 수의 움직임을 모두 거둔다
+  calmDown() { this.anims = []; this.dust = []; this.glows = []; this.nudge = null; this.fall = 0; this.fx.clear(); }
   setHL(h) { this.hl = h || {}; this.kick(); }
   lookRGB(L) { return L.tone === 'mine' ? '255,196,0' : L.strong ? '255,45,70' : '255,120,30'; }
   lookUnder(L, pulse) {
@@ -155,11 +165,12 @@ export class BoardView {
     for (const line of L.lines || []) for (const [x, y] of line) this.ring(x, y, `rgba(${rgb},${0.7 + 0.3 * pulse})`, 0.53, 3.5);
     g.restore();
   }
-  kick() { if (!this.raf) this.raf = requestAnimationFrame(t => this.frame(t)); }
+  kick() { if (!this.raf && !this.dead) this.raf = requestAnimationFrame(t => this.frame(t)); }
   frame(t) {
     this.raf = 0;
+    const fx = this.fx.tick(t);
     this.draw(t);
-    const busy = this.anims.some(a => t - a.t0 < a.ms) || this.dust.length || this.glows.length || this.marks || this.rule?.warn || this.fall && t - this.fall < 400 || (this.win && t - this.win.t0 < 4000) || (this.hl.danger?.length || this.hl.warn?.length || this.hl.hint || this.hl.best || this.hl.look || this.hl.warnLook);
+    const busy = fx || this.anims.some(a => t - a.t0 < a.ms) || this.dust.length || this.glows.length || this.marks || this.rule?.warn || this.fall && t - this.fall < 400 || (this.win && t - this.win.t0 < 4000) || (this.hl.danger?.length || this.hl.warn?.length || this.hl.hint || this.hl.best || this.hl.look || this.hl.warnLook);
     this.anims = this.anims.filter(a => t - a.t0 < a.ms); this.dust = this.dust.filter(d => t - d.t0 < 260); this.glows = this.glows.filter(d => t - d.t0 < d.ms);
     if (busy) this.kick();
   }
@@ -188,6 +199,7 @@ export class BoardView {
     // 쌍삼(3-3) 금수 자리: ✕
     for (const [x, y] of this.hl.ban || []) this.cross(x, y, 'rgba(120,60,200,0.75)', 0.24);
     this.drawFloor(t, pulse);
+    this.fx.each('under', g, t);
     // 돌
     const moves = this.viewMoves || b.moves;
     const num = new Map();
@@ -196,19 +208,19 @@ export class BoardView {
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       const v = cells[y * n + x];
       if (v === ROCK) { this.rockAt(x, y); continue; }
-      if (v !== BLACK && v !== WHITE) continue;
+      if (v !== BLACK && v !== WHITE || this.win?.line.some(p => p[0] === x && p[1] === y)) continue; // 이긴 다섯은 아래에서 따로 그린다
       let sc = 1, ox = 0, oy = 0;
       const a = this.anims.find(a => a.x === x && a.y === y);
       if (a) {
         let el = t - a.t0;
         if (a.from) { const k = ease(Math.min(1, Math.max(0, el / 160))); ox = (a.from[0] - x) * c * (1 - k); oy = (a.from[1] - y) * c * (1 - k); el -= 160; }
-        sc = el < 0 ? 1.06 : along(DROP, Math.min(1, el / 170));
+        sc = el < 0 ? 1.06 : a.slam ? along(SLAM, Math.min(1, el / 280)) : along(DROP, Math.min(1, el / 170));
       } else if (this.nudge && t - this.nudge.t0 < 110 && t > this.nudge.t0 && Math.max(Math.abs(x - this.nudge.x), Math.abs(y - this.nudge.y)) === 1) {
         const k = Math.sin(3.14 * (t - this.nudge.t0) / 110) * 1.5; ox = (x - this.nudge.x) * k; oy = (y - this.nudge.y) * k;
       }
+      if (this.fx.list.length) { const [mx, my] = this.fx.move(x, y, t); ox += mx; oy += my; }
       const gl = this.glows.find(q => q.line.some(p => p[0] === x && p[1] === y));
       if (gl) sc *= 1 + (gl.strong ? 0.1 : 0.06) * Math.sin(3.14 * Math.min(1, (t - gl.t0) / gl.ms));
-      if (this.win) { const i = this.win.line.findIndex(p => p[0] === x && p[1] === y), e = i < 0 ? -1 : t - this.win.t0 - i * 90; if (e >= 0 && e < 260) { sc *= 1 + 0.24 * Math.sin(3.14 * e / 260); oy -= c * 0.28 * Math.sin(3.14 * e / 260); } }
       this.stoneAt(x, y, v, sc, false, ox, oy);
       if (this.spells?.shields.some(q => q.x === x && q.y === y)) this.shieldAt(x, y);
       const k = num.get(x + ',' + y);
@@ -216,22 +228,28 @@ export class BoardView {
     }
     for (const L of [this.hl.warnLook, this.hl.look]) if (L) this.lookOver(L, pulse);
     for (const q of this.glows) this.glowLine(q, t);
+    // 화면이 잠깐 밀리면 지난 먼지가 남아 있을 수 있어 k >= 1도 거른다
     for (const d of this.dust) { const k = (t - d.t0) / 260; if (k < 0 || k >= 1) continue; g.fillStyle = `rgba(150,110,60,${0.5 * (1 - k)})`; g.beginPath(); g.arc(this.pos(d.x) + Math.cos(d.a) * c * (0.42 + d.v * k), this.pos(d.y) + Math.sin(d.a) * c * (0.42 + d.v * k), c * 0.07 * (1 - k * 0.5), 0, 6.283); g.fill(); }
     // 마지막 수
     const lm = moves[moves.length - 1];
     if (lm && !this.win && !this.showNumbers && !(this.rule && !this.viewMoves && inInk(this.rule, lm[0], lm[1]))) { g.fillStyle = '#ff3b5c'; g.beginPath(); g.arc(this.pos(lm[0]), this.pos(lm[1]), c * 0.11, 0, 6.283); g.fill(); }
     // 이긴 줄 빛내기
     if (this.win) {
-      const dt = t - this.win.t0;
+      const dt = t - this.win.t0, sad = this.win.sad, step = sad ? 150 : 90, ms = sad ? 360 : 260, still = calm();
       const L = this.win.line;
-      g.save(); g.shadowColor = '#ffd700'; g.shadowBlur = 18;
-      g.strokeStyle = 'rgba(255,215,0,.95)'; g.lineWidth = c * 0.16; g.lineCap = 'round';
-      const shown = Math.min(L.length, Math.floor(dt / 90) + 1);
-      g.beginPath(); g.moveTo(this.pos(L[0][0]), this.pos(L[0][1]));
-      for (let i = 1; i < shown; i++) g.lineTo(this.pos(L[i][0]), this.pos(L[i][1]));
-      if (shown > 1) g.stroke();
-      for (let i = 0; i < shown; i++) this.ring(L[i][0], L[i][1], '#ffd700', 0.5, 4);
+      this.fx.each('mid', g, t);
+      g.save(); g.shadowColor = sad ? '#9fbcff' : '#ffd700'; g.shadowBlur = Math.min(sad ? 8 : 18, c * 0.6);
+      g.strokeStyle = sad ? 'rgba(190,210,255,.9)' : 'rgba(255,215,0,.95)'; g.lineWidth = c * (sad ? 0.1 : 0.16); g.lineCap = 'round';
+      const shown = Math.min(L.length, Math.floor(dt / step) + 1);
+      const link = () => { g.beginPath(); g.moveTo(this.pos(L[0][0]), this.pos(L[0][1])); for (let i = 1; i < shown; i++) g.lineTo(this.pos(L[i][0]), this.pos(L[i][1])); if (shown > 1) g.stroke(); };
+      link();
+      for (let i = 0; i < shown; i++) this.ring(L[i][0], L[i][1], sad ? '#c3d4ff' : '#ffd700', 0.5, sad ? 3 : 4);
       g.restore();
+      L.forEach(([x, y], i) => { // 다섯 돌이 차례로 뛴다. 진 판에서는 고개를 숙이듯 살짝 눌린다
+        const e = dt - i * step, h = !still && e >= 0 && e < ms ? Math.sin(3.14 * e / ms) : 0;
+        this.stoneAt(x, y, b.cells[y * n + x], 1 + (sad ? -0.1 : 0.28) * h, false, 0, sad ? c * 0.08 * h : -c * 0.55 * h);
+      });
+      g.save(); g.lineCap = 'round'; g.strokeStyle = sad ? 'rgba(170,195,255,.85)' : 'rgba(255,215,0,.95)'; g.lineWidth = c * (sad ? 0.07 : 0.1); link(); g.restore(); // 빛은 돌 아래, 이은 선은 돌 위
     }
     if (!this.win) this.drawOver(t, pulse);
     // 마법 오목: 고를 수 있는 칸
@@ -277,7 +295,7 @@ export class BoardView {
       g.rotate(Math.atan2(j.dy, j.dx)); g.strokeStyle = '#fff'; g.lineWidth = Math.max(2.5, c * 0.12); g.lineCap = g.lineJoin = 'round';
       g.beginPath(); g.moveTo(-c * 0.2, 0); g.lineTo(c * 0.2, 0); g.moveTo(c * 0.04, -c * 0.16); g.lineTo(c * 0.2, 0); g.lineTo(c * 0.04, c * 0.16); g.stroke(); g.restore();
     }
-    if (!r.warn) return;
+    if (!r.warn || this.win) return;
     const X = this.pos(r.warn.x), Y = this.pos(r.warn.y), h = r.kind === 'ink' ? c * 1.46 : c * 0.46;
     g.save(); g.setLineDash([c * 0.2, c * 0.14]); g.lineWidth = Math.max(2, c * 0.08);
     g.strokeStyle = r.kind === 'ink' ? 'rgba(80,55,130,.9)' : 'rgba(150,80,20,.9)'; g.fillStyle = r.kind === 'ink' ? `rgba(80,55,130,${0.1 + 0.12 * pulse})` : `rgba(120,65,20,${0.2 + 0.2 * pulse})`;
@@ -286,9 +304,10 @@ export class BoardView {
   }
   // 돌 위에 덮이는 것: 떨어진 도토리, 먹물, 얼음
   drawOver(t, pulse) {
-    const g = this.cx, c = this.cell, r = this.viewMoves ? null : this.rule, k = this.fall ? Math.min(1, (t - this.fall) / 260) : 1;
-    if (r?.on && r.kind === 'acorn') this.acornAt(this.pos(r.on.x), this.pos(r.on.y) - c * 1.6 * (1 - k) * (1 - k), c * 0.44);
-    if (r?.on && r.kind === 'ink') this.inkAt(this.pos(r.on.x), this.pos(r.on.y), c * 1.5 * (0.4 + 0.6 * ease(k)));
+    const g = this.cx, c = this.cell, r = this.viewMoves ? null : this.rule, k = this.fall ? Math.max(0, Math.min(1, (t - this.fall) / 200)) : 1;
+    const wait = this.fall && t < this.fall; // 큰 장면이 판에 닿기 전
+    if (r?.on && r.kind === 'acorn' && !wait) this.acornAt(this.pos(r.on.x), this.pos(r.on.y), c * (0.7 - 0.26 * k));
+    if (r?.on && r.kind === 'ink' && !wait) this.inkAt(this.pos(r.on.x), this.pos(r.on.y), c * 1.5 * (0.4 + 0.6 * ease(k)));
     for (const i of this.spells?.ice || []) {
       const X = this.pos(i.x), Y = this.pos(i.y), s = c * 0.42;
       g.save(); g.fillStyle = 'rgba(178,228,255,.9)'; g.strokeStyle = '#4a9cc2'; g.lineWidth = Math.max(1.5, c * 0.06);
@@ -297,21 +316,21 @@ export class BoardView {
       g.fillStyle = '#1f5f80'; g.font = `bold ${c * 0.42}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(Math.ceil(i.left / 2), X + c * 0.04, Y + c * 0.06); g.restore();
     }
   }
-  acornAt(X, Y, s) {
-    const g = this.cx; g.save(); g.translate(X, Y); g.lineWidth = Math.max(1.5, s * 0.12); g.strokeStyle = '#5b3414'; g.lineJoin = 'round';
+  acornAt(X, Y, s, g = this.cx) {
+    g.save(); g.translate(X, Y); g.lineWidth = Math.max(1.5, s * 0.12); g.strokeStyle = '#5b3414'; g.lineJoin = 'round';
     g.fillStyle = 'rgba(0,0,0,.2)'; g.beginPath(); g.ellipse(s * 0.08, s * 0.78, s * 0.6, s * 0.2, 0, 0, 6.283); g.fill();
     g.fillStyle = '#d18a3f'; g.beginPath(); g.moveTo(-s * 0.62, -s * 0.16); g.quadraticCurveTo(-s * 0.6, s * 0.7, 0, s * 0.92); g.quadraticCurveTo(s * 0.6, s * 0.7, s * 0.62, -s * 0.16); g.closePath(); g.fill(); g.stroke();
     g.fillStyle = '#7c4a20'; g.beginPath(); g.ellipse(0, -s * 0.26, s * 0.8, s * 0.42, 0, 0, 6.283); g.fill(); g.stroke();
     g.beginPath(); g.moveTo(0, -s * 0.66); g.lineTo(s * 0.1, -s * 0.94); g.stroke();
     g.fillStyle = 'rgba(255,255,255,.45)'; g.beginPath(); g.ellipse(-s * 0.28, s * 0.26, s * 0.1, s * 0.24, 0.3, 0, 6.283); g.fill(); g.restore();
   }
-  inkAt(X, Y, s) {
-    const g = this.cx; g.save(); g.fillStyle = '#3b2f5c'; g.beginPath();
+  inkAt(X, Y, s, g = this.cx, ask = true) {
+    g.save(); g.fillStyle = '#3b2f5c'; g.beginPath();
     if (g.roundRect) g.roundRect(X - s * 0.96, Y - s * 0.96, s * 1.92, s * 1.92, s * 0.42); else g.rect(X - s, Y - s, s * 2, s * 2);
     g.fill();
     for (const [a, b, q] of [[-0.8, -0.82, 0.2], [0.84, -0.7, 0.18], [0.7, 0.86, 0.22], [-0.86, 0.66, 0.16]]) { g.beginPath(); g.arc(X + a * s, Y + b * s, q * s, 0, 6.283); g.fill(); }
     g.fillStyle = 'rgba(255,255,255,.16)'; g.beginPath(); g.ellipse(X - s * 0.42, Y - s * 0.5, s * 0.3, s * 0.14, -0.6, 0, 6.283); g.fill();
-    g.fillStyle = 'rgba(255,255,255,.85)'; g.font = `${s * 0.7}px Jua, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', X, Y + s * 0.06); g.restore();
+    if (ask) { g.fillStyle = 'rgba(255,255,255,.85)'; g.font = `${s * 0.7}px Jua, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', X, Y + s * 0.06); } g.restore();
   }
   shieldAt(x, y) { const g = this.cx, c = this.cell; g.save(); g.setLineDash([c * 0.18, c * 0.1]); this.ring(x, y, '#2f9e6b', 0.5, Math.max(2.5, c * 0.09)); g.restore(); }
   stoneAt(x, y, color, sc = 1, flat = false, ox = 0, oy = 0) {

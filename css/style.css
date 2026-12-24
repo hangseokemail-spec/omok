@@ -536,6 +536,7 @@ body { background: #fff4e6; }
 .modal.vs { background: linear-gradient(135deg, #ffe6ef, #e3f0ff); }
 .pl.turn { background: #fffdf8; border-color: var(--pri); box-shadow: 0 0 0 3px var(--pri-l), 0 0 14px rgba(240, 143, 174, .45); }
 .board-canvas { border-radius: 16px; box-shadow: 0 0 0 2.5px var(--line), 0 6px 0 rgba(107, 85, 69, .25), 0 12px 28px rgba(74, 58, 49, .18); }
+.board-fx { position: absolute; pointer-events: none; z-index: 3; } .board-fx[hidden] { display: none; }
 .fam-strip { background: var(--glass); border: 2px solid var(--line); border-radius: var(--wob); box-shadow: 0 4px 0 var(--line-soft); }
 .fs-m { border: 1.5px solid var(--line-soft); }
 

@@ -201,6 +201,23 @@ export function openFourCells(b, color) {
   return out;
 }
 
+// 방금 (x,y)에 둔 c의 돌이 상대의 '넷'을 막았는가. 막은 줄이 없으면 null.
+// 그 칸에 상대가 두었으면 정확히 다섯이 되던 줄만 센다(가운데가 빈 넷도 넷, 여섯이 되던 줄은 아니다).
+// left: 막은 뒤에도 상대가 다섯을 만들 수 있는 칸. full: 이 한 수로 다 막았다(내가 다섯을 만든 수는 막기가 아니라 승리)
+export function blockedFour(b, x, y, c) {
+  if (at(b, x, y) !== c) return null;
+  const o = 3 - c, lines = [];
+  for (const [dx, dy] of DIRS) {
+    const st = [];
+    for (let k = 1; at(b, x + dx * k, y + dy * k) === o; k++) st.push([x + dx * k, y + dy * k]);
+    for (let k = 1; at(b, x - dx * k, y - dy * k) === o; k++) st.unshift([x - dx * k, y - dy * k]);
+    if (st.length === 4) lines.push({ stones: st, dir: [dx, dy] });
+  }
+  if (!lines.length || winLineAt(b, x, y)) return null;
+  const left = fiveCells(b, o);
+  return { lines, left, full: left.length === 0 };
+}
+
 // 방금 둔 돌이 만든 모양 요약 (업적·미션 판정용)
 export function moveSummary(b, x, y, color) {
   const sh = [0, 0, 0, 0];

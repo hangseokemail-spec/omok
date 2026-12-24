@@ -1,6 +1,8 @@
 // 축하 효과: 색종이·이모지 폭죽, 화면 흔들기, 도장
 import { S } from './store.js';
 let cv, cx, ps = [], raf = 0, W = 0, H = 0, DPR = 1;
+// 설정의 '움직임 줄이기'나 기기의 같은 설정
+export const calm = () => S.settings.reduceMotion || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 const COLORS = ['#ff5a7a', '#ffb703', '#8ac926', '#1982c4', '#6a4c93', '#ff70a6', '#00c2ff'];
 
 export function initFx(canvas) {
@@ -9,7 +11,7 @@ export function initFx(canvas) {
   addEventListener('resize', rs); rs();
 }
 export function burst({ x = W / 2, y = H / 2, n = 120, chars = null, power = 1, spread = Math.PI * 2, up = false } = {}) {
-  if (S.settings.reduceMotion) n = Math.round(n * 0.35);
+  if (calm()) n = Math.round(n * 0.35);
   for (let i = 0; i < n; i++) {
     const a = up ? -Math.PI / 2 + (Math.random() - 0.5) * spread : Math.random() * spread;
     const v = (250 + Math.random() * 550) * power;
@@ -20,7 +22,7 @@ export function burst({ x = W / 2, y = H / 2, n = 120, chars = null, power = 1, 
 }
 // 위에서 쏟아지는 비
 export function shower(chars, n = 60) {
-  if (S.settings.reduceMotion) n = Math.round(n * 0.35);
+  if (calm()) n = Math.round(n * 0.35);
   for (let i = 0; i < n; i++) ps.push({ x: Math.random() * W, y: -40 - Math.random() * H * 0.8, vx: (Math.random() - 0.5) * 60, vy: 120 + Math.random() * 160, r: 0, vr: (Math.random() - 0.5) * 3,
     c: chars ? chars[i % chars.length] : null, col: COLORS[i % COLORS.length], s: chars ? 20 + Math.random() * 16 : 7, life: 0, max: 6, noGrav: true });
   burst({ n: 0 });
@@ -41,7 +43,7 @@ function draw(dt) {
   ps = ps.filter(p => p.life < p.max && p.y < H + 80);
 }
 export function shake(el, ms = 450) {
-  if (!el || S.settings.reduceMotion) return;
+  if (!el || calm()) return;
   el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
   setTimeout(() => el.classList.remove('shake'), ms);
 }

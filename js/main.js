@@ -4,16 +4,17 @@ import { S, P, save, profiles, newProfile, setActive, deleteProfile, touchDay, a
   applyRating, previewDelta, exportProfile, importProfile, rollSeason, today, migrate } from './store.js';
 import { WORLDS, MISSIONS, missionNow, stageInfo, stageSetup, SCENES, sceneById, STONES, BOARDS, EFFECTS, POSES, AVATARS_FREE, AVATARS_MORE, LEVEL_REWARDS,
   levelTitle, xpNeed, tierOf, stepFloor, STEP_POINTS, MAX_STEP, ACHIEVEMENTS, TIER_ANIMALS } from './data.js';
-import { rng32, BLACK, WHITE, createBoard, play, lineStones } from './engine/core.js';
+import { rng32, BLACK, WHITE, createBoard, play, lineStones, blockedFour } from './engine/core.js';
 import { inInk } from './engine/rules.js';
 import { SPELLS, canCast, windTargets } from './engine/magic.js';
 import { ruleCard, ruleTitle, spellIcon } from './rulecards.js';
 import { Game } from './game.js';
 import { BoardView } from './boardview.js';
+import { bossScenes, thawed } from './boardfx.js';
 import { askAI } from './aiclient.js';
 import { sound } from './audio.js';
 import { initScene, setScene, setSad, currentScene } from './scenes.js';
-import { initFx, burst, shower, shake, stamp, floatText } from './fx.js';
+import { initFx, burst, shower, shake, stamp, floatText, calm } from './fx.js';
 import { online } from './online.js';
 import { ART } from './art.js';
 import { pickPhoto, isPhoto } from './photo.js';
@@ -572,7 +573,7 @@ SCREENS.game = () => {
   cleanups.push(() => { view.destroy(); playMs += Date.now() - playT0; });
   $('#exit').onclick = exitGame;
   $('#mute').onclick = () => { S.settings.bgm = S.settings.bgm > 0 ? 0 : 0.45; save(); sound.setVolumes(); $('#mute').textContent = S.settings.bgm > 0 ? '🎵' : '🔇'; };
-  if ($('#undo')) $('#undo').onclick = () => { endSpell(); if (g.undo()) { warnAt = -1; view.setHL({}); view.draw(); refreshWarn(); } };
+  if ($('#undo')) $('#undo').onclick = () => { endSpell(); if (g.undo()) { view.calmDown(); $$('.float-text').forEach(e => e.remove()); warnAt = -1; view.setHL({}); view.draw(); refreshWarn(); } };
   if ($('#spells')) $('#spells').onclick = e => { const b = e.target.closest('[data-sp]'); if (b) startSpell(b.dataset.sp); };
   spellNow = null;
   if ($('#hint')) $('#hint').onclick = async () => {
@@ -687,10 +688,12 @@ function startSpell(k) {
   };
 }
 function onSpell(m) {
+  const melt = thawed(view.spells, G.spells);
   endSpell(); view.spells = G.spells; view.hl = {};
-  if (m.kind === 'wind') { view.drop(m.to[0], m.to[1], { from: m.from }); sound.play('drop'); fxAtCell(m.to[0], m.to[1], '휘잉!', '#bfe6ff'); }
-  if (m.kind === 'shield') { sound.play('block'); fxAtCell(m.from[0], m.from[1], '방패!', '#b9f2d2'); }
-  if (m.kind === 'ice') { sound.play('confirm'); sound.tone(1400, 0.12, 0.15, 'triangle', 900); fxAtCell(m.from[0], m.from[1], '꽁꽁!', '#d6f1ff'); }
+  if (m.kind === 'wind') { view.drop(m.to[0], m.to[1], { from: m.from }); sound.play('drop', { vol: 0.5 }); view.fx.play('wind', { x: m.to[0], y: m.to[1], from: m.from }); fxAtCell(m.to[0], m.to[1], '휘잉!', '#bfe6ff'); }
+  if (m.kind === 'shield') { sound.play('block', { vol: 0.6 }); view.fx.play('shield', { x: m.from[0], y: m.from[1] }); fxAtCell(m.from[0], m.from[1], '방패!', '#b9f2d2'); }
+  if (m.kind === 'ice') { sound.play('confirm', { vol: 0.5 }); view.fx.play('ice', { x: m.from[0], y: m.from[1] }); fxAtCell(m.from[0], m.from[1], '꽁꽁!', '#d6f1ff'); }
+  if (melt.length) view.fx.play('thaw', { cells: melt }, { delay: 200 });
   view.kick(); warnAt = -1;
   tip('이제 돌을 하나 놓아요', 2600);
 }
@@ -698,15 +701,16 @@ function onMove(m) {
   const g = G, p = P();
   const sk = STONES.find(s => s.id === p.equip.stone) || STONES[0];
   const mine = gctx.mode === 'local' || m.c === humanColor();
+  const was = view.rule, melt = thawed(view.spells, g.spells), hit = m.blocked4 ? blockedFour(g.b, m.x, m.y, m.c) : null;
   endSpell();
-  view.drop(m.x, m.y, { from: m.from });
+  view.drop(m.x, m.y, { from: m.from, slam: hit?.full });
   sound.stone(sk.snd, gctx.mode === 'local' ? m.c === 1 : mine);
   if (m.from) { sound.play('drop', { vol: 0.7 }); fxAtCell(m.x, m.y, '미끌!', '#ffd1e0'); }
   view.hl = {};
   const hid = inInk(g.ruleState, m.x, m.y);
   // 내 줄이 막히지 않고 자라면 둘 도, 셋 미, 넷 솔로 오르고 빛이 한 번 지나간다
   const line = mine ? (lineStones(g.b, m.x, m.y, m.c, 1).map(l => l.some(q => q[0] === m.x && q[1] === m.y) ? l : [...l, [m.x, m.y]]).sort((a, b) => b.length - a.length)[0] || []) : [];
-  if (m.blocked4) { sound.play('block', { vol: 0.9 }); if (mine) fxAtCell(m.x, m.y, '🛡️ 막았다!', '#4cc9f0'); }
+  if (m.blocked4) { sound.play('block', { vol: 0.9 }); if (mine) fxAtCell(m.x, m.y, hit && !hit.full ? '🛡️ 한쪽을 막았어요' : '🛡️ 막았다!', '#4cc9f0'); }
   else if (m.summary.fours >= 1 && !m.summary.five) { sound.play('four', { vol: 0.6 }); if (mine && m.summary.double) fxAtCell(m.x, m.y, '🎯 양쪽 공격!', '#ffd166'); }
   if (line.length >= 2 && line.length <= 4 && !m.summary.five) {
     [523, 659, 784].slice(0, line.length - 1).forEach((f, i) => sound.tone(f, 0.09, 0.22, 'triangle', 0, 0.05 + i * 0.07));
@@ -718,13 +722,29 @@ function onMove(m) {
     else if (m.blocked4) foeMood('proud', 'block'); else if (m.summary.fours) foeMood('proud', 'four');
   }
   // 보스 규칙
+  view.fall = 0;
+  if (!m.summary.five) moveScenes(m, hit, bossScenes(was, g.ruleState, m, m.from), melt, mine);
   view.rule = g.ruleState; view.spells = g.spells;
   if (g.ruleState?.fell) {
-    view.fall = performance.now(); sound.play('drop'); sound.tone(110, 0.12, 0.3, 'sine', 70);
+    sound.play('drop', { vol: 0.5 });
     tip(`${guideFace('wow')} ${g.ruleState.kind === 'ink' ? '먹물이다! 가려진 돌을 떠올려 봐요' : '쿵! 도토리 칸은 둘 다 한 번씩 못 둬요'}`, 2600);
   } else if (g.ruleState?.warn && !g.warned) { g.warned = true; tip(`${guideFace('pat')} ${RULE_TIP[g.ruleState.kind]}`, 3000); }
   if (gctx.mode === 'online' && !m.remote && m.c === gctx.og.myColor) online.send({ t: 'mv', n: g.b.moves.length, x: m.x, y: m.y });
   if (hid) view.kick();
+}
+// 이 수에 딸린 큰 장면. 보기만 하는 것이라 수 처리·차례 시계·온라인 자료는 기다리지 않는다
+function moveScenes(m, hit, boss, melt, mine) {
+  const L = hit?.full ? hit.lines[0] : null;
+  if (L) {
+    const hidden = hit.lines.some(l => l.stones.some(([x, y]) => inInk(G.ruleState, x, y))); // 먹물에 가린 줄은 티 내지 않는다
+    view.fx.play('strike', { x: m.x, y: m.y, at: m.from ? 165 : 95, fall: !m.from, mine, dir: hidden ? [1, 0] : L.dir, stones: hidden ? [] : hit.lines.flatMap(l => l.stones) });
+    if (mine && !calm()) try { navigator.vibrate?.(25); } catch (e) {}
+  }
+  for (const [name, d] of boss) {
+    const land = view.fx.play(name, d, { delay: L && name !== 'jelly' && name !== 'jellystop' ? 340 : 0 });
+    if (name === 'acorn' || name === 'ink') view.fall = land;
+  }
+  if (melt.length) view.fx.play('thaw', { cells: melt });
 }
 function fxAtCell(x, y, text, color) {
   const r = view.cv.getBoundingClientRect();
@@ -841,9 +861,9 @@ async function onEnd(r) {
   view.rule = g.ruleState; $('#tip').innerHTML = ''; foeMood(outcome === 'win' ? 'clap' : outcome === 'lose' ? 'bow' : 'bow', outcome === 'win' ? 'lose' : 'win', 0);
   if (r.line) {
     sound.bgm(null); await beat(300); if (!stay()) return;
-    view.setWin(r.line);
-    if (outcome === 'win') [523, 587, 659, 784, 1047].forEach((f, i) => sound.tone(f, 0.12, 0.26, 'triangle', 0, i * 0.09));
-    await beat(620); if (!stay()) return;
+    // 별자리가 다 이어진 뒤에 축하한다. 두 번째 판부터는 짧다
+    const show = view.setWin(r.line, { sad: outcome === 'lose' });
+    await beat(show * (outcome === 'win' ? 0.68 : 0.28)); if (!stay()) return;
   }
   if (outcome === 'win') await celebrate(g, ctx, r, summary, winnerName, beat);
   else if (outcome === 'lose') await sadness(g, ctx, r, summary, beat);
@@ -873,14 +893,14 @@ async function celebrate(g, ctx, r, sm, winnerName, beat) {
   shake($('.board-area'));
   // 폭죽은 이긴 줄 가운데에서
   const bx = view.cv.getBoundingClientRect(), mid = r.line?.[2];
-  burst({ n: 110, chars: eff.chars, x: mid ? bx.left + (mid[0] + 0.5) * view.cell : innerWidth / 2, y: mid ? bx.top + (mid[1] + 0.5) * view.cell : innerHeight / 2 });
+  burst({ n: mid ? 60 : 110, chars: eff.chars, x: mid ? bx.left + (mid[0] + 0.5) * view.cell : innerWidth / 2, y: mid ? bx.top + (mid[1] + 0.5) * view.cell : innerHeight / 2 });
   const later = (f, ms) => setTimeout(() => { if (stay() && !$('.result-panel')) f(); }, ms);
   later(() => burst({ n: 70, chars: sc.celebrate, x: innerWidth * 0.2, y: innerHeight * 0.5 }), 350);
   later(() => burst({ n: 70, chars: sc.celebrate, x: innerWidth * 0.8, y: innerHeight * 0.5 }), 600);
   later(() => shower(eff.chars || sc.celebrate, 50), 900);
   showPose(plFace(winP), ctx.mode === 'local' ? `${esc(winnerName)} 승리!` : r.reason === 'resign' ? '상대가 기권했어요!' : r.reason === 'disconnect' ? '친구가 나갔어요' : '승리!', 'win ' + (eq.pose || 'jump'));
   if (sm?.stamps) sm.stamps.forEach((s, i) => later(() => stamp(s), 500 + i * 600));
-  await beat(2300);
+  await beat(r.line ? 1900 : 2300);
 }
 async function sadness(g, ctx, r, sm, beat) {
   const p = P(), stay = () => G === g;
@@ -1060,6 +1080,7 @@ function recordGame(g, ctx, outcome, r, res) {
 function showResult(g, ctx, outcome, sm, winnerName) {
   const p = P(), box = $('#sfx'); if (!box) return;
   box.querySelectorAll('.pose').forEach(e => e.remove());
+  view?.fx.clear();
   $('#game')?.classList.add('ended'); // 판을 위로 붙여 결과 창이 덜 가리게
   const live = () => G === g;
   const info = ctx.info;
