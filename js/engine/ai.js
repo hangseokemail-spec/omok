@@ -1,5 +1,6 @@
 // 오목 AI: 단계별 정책(못 본 척, 실수, 무작위), 알파베타 탐색, VCF(연속 4) 탐색, 힌트, 복기
-import { EMPTY, BLACK, WHITE, S, play, undo, shapesAt, scoreShapes, candidates, evaluate, at, fiveCells, openFourCells, rng32, forbiddenShapes, isForbidden, lineStones } from './core.js';
+import { EMPTY, BLACK, WHITE, ROCK, S, play, undo, shapesAt, scoreShapes, candidates, evaluate, at, fiveCells, openFourCells, rng32, forbiddenShapes, isForbidden, lineStones } from './core.js';
+import { makeRule, advance, bansOf } from './rules.js';
 
 const WIN = 1e8;
 const NO_THREAT = { s: 0, fours: 0, o3: 0, five: false, open4: false, win: false };
@@ -156,7 +157,14 @@ function softmaxPick(list, tau, rng) {
   return list[list.length - 1];
 }
 
-export function chooseMove(b, me, P, seed) {
+// bans: 지금 돌이 설 수 없는 칸(보스 규칙). 모양은 빈칸 그대로 보되 고르지 않고, 수읽기에서는 막힌 칸으로 친다
+export function chooseMove(b, me, P, seed, bans = []) {
+  const no = new Set(bans.map(([x, y]) => x + ',' + y)), free = m => !no.has(m.x + ',' + m.y);
+  const walled = fn => {
+    const w = bans.filter(([x, y]) => at(b, x, y) === EMPTY);
+    for (const [x, y] of w) b.cells[y * b.size + x] = ROCK;
+    try { return fn(); } finally { for (const [x, y] of w) b.cells[y * b.size + x] = EMPTY; }
+  };
   const rng = rng32(seed);
   const opp = 3 - me;
   const pers = P.personality || {};
@@ -164,10 +172,10 @@ export function chooseMove(b, me, P, seed) {
   // 첫 수
   const stones = b.moves.length;
   if (stones === 0) {
-    if (at(b, c, c) === EMPTY) return { x: c, y: c, why: 'open' };
+    if (at(b, c, c) === EMPTY && !no.has(c + ',' + c)) return { x: c, y: c, why: 'open' };
   }
-  let list = scoreCandidates(b, me, { atkW: (pers.atk ?? 1) * (P.atkMul ?? 1), defW: (pers.def ?? 1) * (P.beta ?? 0.9), diag: pers.diag ?? 1, radius: P.method === 'near' ? 1 : 2 });
-  if (!list.length) return null;
+  let list = scoreCandidates(b, me, { atkW: (pers.atk ?? 1) * (P.atkMul ?? 1), defW: (pers.def ?? 1) * (P.beta ?? 0.9), diag: pers.diag ?? 1, radius: P.method === 'near' ? 1 : 2 }).filter(free);
+  if (!list.length) return anyCell(b, me, no);
   // 두 번째 수(백 첫 수)는 흑돌 옆에 다양하게
   if (stones === 1 && P.method !== 'near') {
     const adj = list.filter(m => Math.abs(m.x - b.moves[0][0]) <= 1 && Math.abs(m.y - b.moves[0][1]) <= 1);
@@ -212,23 +220,23 @@ export function chooseMove(b, me, P, seed) {
       for (const m of list) m.s = m.a.s * (pers.atk ?? 1) + Math.min(m.d.s, 2500) * 0.3;
     }
   }
-  if (!list.length) list = scoreCandidates(b, me);
+  if (!list.length) list = scoreCandidates(b, me).filter(free);
   // 낮은 단계는 내 4-3(양쪽 공격)을 일부러 노리지 않는다(공격은 서툴게, 수비 기본기는 확실하게)
   if (rng() >= (P.pMyFork ?? 1)) for (const m of list) if (m.a.win && !m.a.five) m.s = Math.min(m.a.s, 3000) * (pers.atk ?? 1) * (P.atkMul ?? 1) + m.d.s * (pers.def ?? 1) * (P.beta ?? 0.9);
   // 5) VCF 공격
   if (P.vcf > 0 && !must.length) {
-    const seq = findVCF(b, me, P.vcf, P.vcf * 4000);
-    if (seq) return { x: seq[0][0], y: seq[0][1], why: 'vcf' };
+    const seq = walled(() => findVCF(b, me, P.vcf, P.vcf * 4000));
+    if (seq && !isForbidden(b, seq[0][0], seq[0][1], me)) return { x: seq[0][0], y: seq[0][1], why: 'vcf' };
   }
   // 6) VCF 방어
   if (P.vcfDef && !must.length) {
-    const oseq = findVCF(b, opp, P.vcfDef, 30000);
+    const oseq = walled(() => findVCF(b, opp, P.vcfDef, 30000));
     if (oseq) {
       const cells = new Set(oseq.map(([x, y]) => x + ',' + y));
       const tries = list.filter(m => cells.has(m.x + ',' + m.y) || m.a.fours >= 1).sort((p, q) => q.s - p.s).slice(0, 12);
       for (const m of tries) {
         play(b, m.x, m.y, me);
-        const again = findVCF(b, opp, P.vcfDef, 15000);
+        const again = walled(() => findVCF(b, opp, P.vcfDef, 15000));
         undo(b);
         if (!again) return { x: m.x, y: m.y, why: 'vcfdef' };
       }
@@ -246,8 +254,8 @@ export function chooseMove(b, me, P, seed) {
   } else {
     list.sort((p, q) => q.s - p.s);
     if (P.method === 'search' && P.depth >= 2 && !blind3) {
-      const r = search(b, me, P.depth, P.nodes, P.time ?? 900, P.widths || [14, 10, 8, 7, 6]);
-      if (r.move) {
+      const r = walled(() => search(b, me, P.depth, P.nodes, P.time ?? 900, P.widths || [14, 10, 8, 7, 6]));
+      if (r.move && !isForbidden(b, r.move[0], r.move[1], me)) {
         const best = list.find(m => m.x === r.move[0] && m.y === r.move[1]) || { x: r.move[0], y: r.move[1], s: 1e9 };
         // 상위 후보에 탐색 결과를 맨 앞으로
         list = [best, ...list.filter(m => m !== best)];
@@ -277,6 +285,10 @@ export function chooseMove(b, me, P, seed) {
 
 // ---- 힌트: "여기 둬"가 아니라 "이걸 잘 봐!" — 중요한 돌들(줄)이나 둘레만 보여 준다.
 // x, y(가장 좋은 수)는 복기에서만 쓰고 화면에는 직접 표시하지 않는다.
+function anyCell(b, me, no) {
+  for (let y = 0; y < b.size; y++) for (let x = 0; x < b.size; x++) if (at(b, x, y) === EMPTY && !no.has(x + ',' + y) && !isForbidden(b, x, y, me)) return { x, y, why: 'any' };
+  return null;
+}
 function lookAt(b, me, x, y, c, min, take, reason) {
   const lines = lineStones(b, x, y, c, min).slice(0, take);
   if (!lines.length) return lookArea(b, x, y, reason);
@@ -289,7 +301,12 @@ function lookArea(b, x, y, reason) {
   const cx = Math.max(2, Math.min(n - 3, x + ox)), cy = Math.max(2, Math.min(n - 3, y + oy));
   return { x, y, reason, look: { area: [cx - 2, cy - 2, cx + 2, cy + 2] } };
 }
-export function hint(b, me) {
+export function hint(b, me, bans = []) {
+  const w = bans.filter(([x, y]) => at(b, x, y) === EMPTY);
+  for (const [x, y] of w) b.cells[y * b.size + x] = ROCK;
+  try { return hintOn(b, me); } finally { for (const [x, y] of w) b.cells[y * b.size + x] = EMPTY; }
+}
+function hintOn(b, me) {
   const opp = 3 - me;
   const list = scoreCandidates(b, me).sort((p, q) => q.s - p.s);
   if (!list.length) return null;
@@ -319,14 +336,17 @@ export function hint(b, me) {
 }
 
 // ---- 복기: 내 수 중에서 '결정적 실수' 찾기
-export function review(moves, size, rocks, myColor, makeBoard, startPly = 0) {
+export function review(moves, size, rocks, myColor, makeBoard, startPly = 0, rule = null) {
   const b = makeBoard(size, rocks);
+  let rs = rule ? makeRule(rule.kind, b, rule.seed) : null;
   const opp = 3 - myColor;
   for (let i = 0; i < moves.length; i++) {
     const [x, y, c] = moves[i];
-    if (c === myColor && i >= startPly) {
+    // 먹물에 덮인 때는 아이도 못 봤으니 따지지 않는다
+    if (c === myColor && i >= startPly && !(rs?.kind === 'ink' && rs.on)) {
+      const bans = bansOf(rs, b);
       // (1) 내가 이길 수 있었는데 놓친 수
-      const myWin = fiveCells(b, myColor);
+      const myWin = fiveCells(b, myColor).filter(([wx, wy]) => !bans.some(([bx, by]) => bx === wx && by === wy));
       if (myWin.length && !myWin.some(([wx, wy]) => wx === x && wy === y)) {
         return { ply: i, played: [x, y], best: myWin[0], reason: '여기 두면 오목 완성이었어!' };
       }
@@ -337,7 +357,7 @@ export function review(moves, size, rocks, myColor, makeBoard, startPly = 0) {
         const oppWinNow = fiveCells(b, opp).length > 0 || (!hasFour(b, myColor) && !!findVCF(b, opp, 8, 8000));
         undo(b);
         if (oppWinNow) {
-          const h = hint(b, myColor);
+          const h = hint(b, myColor, bans);
           if (h && !(h.x === x && h.y === y)) {
             play(b, h.x, h.y, c);
             const stillLost = fiveCells(b, opp).length > 0 || (!hasFour(b, myColor) && !!findVCF(b, opp, 8, 8000));
@@ -348,6 +368,7 @@ export function review(moves, size, rocks, myColor, makeBoard, startPly = 0) {
       }
     }
     play(b, x, y, c);
+    rs = advance(rs, b);
   }
   return null;
 }

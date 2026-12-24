@@ -53,7 +53,7 @@ export const LESSONS = {
 
 // 대국 시작할 때 느리가 한마디 (월드별)
 export const WORLD_TIPS = {
-  1: '다섯 개를 이어 봐! 상대가 4개를 이으면 꼭 막아야 해',
+  1: '다섯 개를 먼저 이어요',
   2: '양쪽이 빈 3(열린 3)을 보면 미리 막아 줘',
   3: '내 열린 3을 키워서 열린 4를 만들어 봐',
   4: '열린 3을 만들어서 상대를 바쁘게 만들어!',
@@ -68,8 +68,19 @@ export const WORLD_TIPS = {
 export function lessonBoard(rows) {
   const w = rows[0].length;
   const cell = ch => {
-    const k = { B: '<i class="lb-s b"></i>', W: '<i class="lb-s w"></i>', g: '<i class="lb-s b ghost"></i><i class="lb-m g"></i>', r: '<i class="lb-m r"></i>', o: '<i class="lb-m o"></i>', x: '<i class="lb-x">✕</i>' }[ch] || '';
+    const k = { B: '<i class="lb-s b"></i>', W: '<i class="lb-s w"></i>', g: '<i class="lb-s b ghost"></i><i class="lb-m g"></i>', r: '<i class="lb-m r"></i>', o: '<i class="lb-m o"></i>', x: '<i class="lb-x">✕</i>', 1: '<i class="lb-s b"></i><i class="lb-m g"></i>', 2: '<i class="lb-s w"></i><i class="lb-m g"></i>', R: '<i class="lb-r"></i>' }[ch] || '';
     return `<span>${k}</span>`;
   };
   return `<div class="lesson-board" style="--w:${w}">${rows.map(r => [...r].map(cell).join('')).join('')}</div>`;
+}
+
+// 판에서 (x,y) 둘레만 오려 낸 작은 그림. 그 돌에는 초록 테두리
+export function cutBoard(size, rocks, moves, x, y, w = 7, h = 5) {
+  const x0 = Math.max(0, Math.min(size - w, x - (w >> 1))), y0 = Math.max(0, Math.min(size - h, y - (h >> 1)));
+  const rows = Array.from({ length: h }, () => Array(w).fill('.'));
+  const put = (a, b, ch) => { if (a >= x0 && b >= y0 && a < x0 + w && b < y0 + h) rows[b - y0][a - x0] = ch; };
+  for (const [a, b] of rocks) put(a, b, 'R');
+  for (const [a, b, c] of moves) put(a, b, c === 1 ? 'B' : 'W');
+  const me = moves.find(m => m[0] === x && m[1] === y); if (me) put(x, y, String(me[2]));
+  return lessonBoard(rows.map(r => r.join('')));
 }

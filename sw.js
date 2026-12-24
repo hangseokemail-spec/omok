@@ -1,9 +1,9 @@
 // 오프라인에서도 혼자 하기·둘이 하기가 되도록 캐시. 온라인이면 항상 새 버전을 먼저 받는다.
-const VERSION = '1.11.0';
+const VERSION = '1.12.1';
 const CACHE = 'omok-' + VERSION;
 const CORE = ['./', 'index.html', 'css/style.css', 'fonts/jua/jua.css', 'manifest.webmanifest', 'icons/icon-192.png',
-  'js/main.js', 'js/version.js', 'js/store.js', 'js/data.js', 'js/audio.js', 'js/scenes.js', 'js/fx.js', 'js/boardview.js', 'js/game.js',
-  'js/aiclient.js', 'js/ai-worker.js', 'js/online.js', 'js/cloud.js', 'js/sync.js', 'js/fbconfig.js', 'vendor/firebase.js', 'js/art.js', 'js/photo.js', 'js/lessons.js', 'js/engine/table.js', 'js/account.js', 'js/engine/core.js', 'js/engine/ai.js', 'js/engine/levels.js'];
+  'js/main.js', 'js/version.js', 'js/store.js', 'js/data.js', 'js/audio.js', 'js/scenes.js', 'js/fx.js', 'js/boardview.js', 'js/boardfx.js', 'js/game.js',
+  'js/aiclient.js', 'js/ai-worker.js', 'js/online.js', 'js/cloud.js', 'js/sync.js', 'js/fbconfig.js', 'vendor/firebase.js', 'js/art.js', 'js/photo.js', 'js/lessons.js', 'js/engine/table.js', 'js/account.js', 'js/engine/core.js', 'js/engine/ai.js', 'js/engine/levels.js', 'js/engine/rules.js', 'js/engine/magic.js', 'js/rulecards.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));

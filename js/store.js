@@ -51,6 +51,8 @@ export function migrate(p) {
   for (const k of ['avatar', 'stone', 'board', 'effect', 'pose', 'scene', 'title']) p.unlocked[k] = p.unlocked[k] || [];
   p.rating = { r: BASE_RATING, games: 0, step: 0, peak: 0, shield: 0, season: seasonNow(), seasonGames: 0, seasonPeak: 0, wins: 0, losses: 0, demotedFrom: -1, history: [], ...p.rating };
   p.stages = p.stages || {}; p.bosses = p.bosses || []; p.days = p.days || []; p.achievements = p.achievements || {};
+  // 보스를 이겼는데 앞 단계가 잠긴 채 남은 옛 기록: 앞 단계를 '지나감'으로 열어 준다(별과 기록은 그대로)
+  for (const wn of p.bosses) if (p.stages[wn * 10]?.stars > 0) for (let k = 1; k < 10; k++) { const n = (wn - 1) * 10 + k, s = p.stages[n]; if (!s || !(s.stars > 0 || s.skipped)) p.stages[n] = { stars: 0, ...s, skipped: true }; }
   p.boxes = p.boxes || 0; p.favScenes = p.favScenes || [];
   p.equip = { stone: 'classic', board: 'wood', effect: 'confetti', pose: 'jump', title: null, ...p.equip };
   return p;
