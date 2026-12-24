@@ -1,5 +1,6 @@
 // 게임 콘텐츠: 월드, 캐릭터, 무대, 꾸미기, 레벨 보상, 등급, 업적
 import { ART } from './art.js';
+import { STAGE_RULE } from './engine/rules.js';
 export const WORLDS = [
   { n: 1, name: '새싹 숲', emoji: '🌱', scene: 'spring', size: 11, skill: '다섯 개 잇기 · 4 막기', mission: 'diag',
     foes: [['🐛', '꼬물이', 'calm'], ['🐞', '무당이', 'calm'], ['🐥', '삐약이', 'balanced']], boss: ['🐿️', '도토리', 'calm'] },
@@ -33,6 +34,14 @@ export const MISSIONS = {
   fast: { text: n => `내 돌 ${n}개 안에 이기기`, ok: (g, n) => g.myStones <= n },
 };
 
+// 미션이 지금 어디까지 왔나. g는 Game.stats() 값. n/m을 셀 수 있는 것만 숫자로 보여 준다
+export function missionNow(m, g) {
+  const cnt = { block4: [g.blocks4, 1], block4x2: [g.blocks4, 2], open4: [g.open4, 1], three2: [g.open3, 2], double: [g.double, 1] }[m.key];
+  if (cnt) return cnt[0] >= cnt[1] ? { done: true, text: '채웠어요' } : { done: false, text: `${cnt[0]}/${cnt[1]}` };
+  if (m.key === 'fast') { const left = m.n - g.myStones; return left > 0 ? { done: false, text: `${left}개 남음` } : { done: false, over: true, text: '돌을 다 썼어요' }; }
+  return { done: false, text: '' };
+}
+
 export const STAGE_TYPES = {
   normal: { name: '일반전', icon: '⚔️' },
   mission: { name: '미션전', icon: '🎯' },
@@ -63,6 +72,7 @@ export function stageInfo(n) {
     playerColor: type === 'white' ? 2 : 1,
     speed: type === 'speed' ? 15 : 0,
     boss: type === 'boss',
+    rule: STAGE_RULE[n] || null, // 보스 특수 규칙(10·20·30단계)
     scene: type === 'boss' ? w.scene : null,
     xpFirst: 20 + n + (type === 'mission' ? 15 : 0) + (type === 'boss' ? 30 : 0),
   };

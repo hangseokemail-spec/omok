@@ -4,12 +4,17 @@ import { S } from './store.js';
 const SFX = ['stone1', 'stone2', 'stone3', 'click', 'back', 'open', 'confirm', 'error', 'toggle', 'select', 'tick', 'warn', 'block', 'three', 'four',
   'invite', 'drop', 'pop', 'levelup', 'achieve', 'promote', 'star', 'demote', 'sad', 'start', 'boss', 'win', 'lose'];
 const base = 'assets/audio/';
+// 곡마다 잰 크기(LUFS). 파일은 그대로 두고 틀 때 가장 조용한 곡(-16.5)에 맞춰 줄인다(12/24 ffmpeg ebur128)
+const LOUD = { beach: -15.7, boss: -16, candy: -16.5, clear_loop: -12.2, dream: -15.3, duel: -15, fail_loop: -11.8, flower: -15.6, game1: -12.5, game2: -11.6, game3: -11.9, magic: -12, map: -15.5, park: -10.7, snowland: -15.7, space: -12, think: -15.9, title: -15.8 };
+export const trackGain = n => 10 ** ((-16.5 - (LOUD[n] ?? -16.5)) / 20);
 
 class Sound {
   constructor() { this.ctx = null; this.buf = {}; this.el = null; this.cur = null; this.ducked = false; this.unlocked = false; this.loading = null; }
   unlock() {
     if (this.unlocked) return;
     this.unlocked = true;
+    // 아이폰 무음 스위치에서도 소리가 나게
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       this.ctx = new AC();
@@ -27,9 +32,19 @@ class Sound {
       this.buf[n] = await new Promise((ok, no) => this.ctx.decodeAudioData(ab, ok, no));
     } catch (e) { /* 없는 소리는 무시 */ }
   }
+  // 음악 크기 = 설정 × 잠깐 줄이기 × 곡별 맞춤. 아이폰은 audio.volume이 안 먹으므로 GainNode로 조절한다
+  level(el = this.el) { return (this.ducked ? 0.35 : 1) * S.settings.bgm * (el?._lv ?? 1); }
   setVolumes() {
     if (this.gain) this.gain.gain.value = S.settings.sfx;
-    if (this.el) this.el.volume = this.ducked ? S.settings.bgm * 0.25 : S.settings.bgm;
+    const el = this.el; if (!el) return;
+    this.fade(el, this.level(el), 60);
+    if (S.settings.bgm <= 0) setTimeout(() => { if (el === this.el && S.settings.bgm <= 0) el.pause(); }, 90);
+    else if (el.paused && !document.hidden) el.play().catch(() => {});
+  }
+  wire(el) {
+    if (!this.ctx) return;
+    try { const src = this.ctx.createMediaElementSource(el), g = this.ctx.createGain(); g.gain.value = 0; src.connect(g); g.connect(this.ctx.destination); el._g = g; el.volume = 1; }
+    catch (e) { console.warn('음악은 예전 방식으로', e); el._g = null; }
   }
   play(n, { rate = 1, vol = 1 } = {}) {
     if (!this.ctx || !this.buf[n] || S.settings.sfx <= 0) return;
@@ -38,9 +53,21 @@ class Sound {
     const g = this.ctx.createGain(); g.gain.value = vol;
     src.connect(g); g.connect(this.gain); src.start();
   }
-  stone(kind = 'stone') {
-    if (kind === 'stone') this.play('stone' + (1 + Math.floor(Math.random() * 3)), { rate: 0.94 + Math.random() * 0.1, vol: 1 });
-    else this.play(kind, { rate: 0.95 + Math.random() * 0.1 });
+  // 돌 소리: 내 돌은 조금 높게, 상대 돌은 조금 낮게
+  stone(kind = 'stone', mine = true) {
+    const rate = (mine ? 1.04 : 0.92) * (0.98 + Math.random() * 0.04);
+    this._st = ((this._st || 0) + 1 + (Math.random() * 2 | 0)) % 3; // 셋을 돌려 가며 같은 소리가 잇달아 나지 않게
+    if (kind === 'stone') this.play('stone' + (1 + this._st), { rate });
+    else { this.play(kind, { rate }); this.play('stone' + (1 + this._st), { rate, vol: 0.45 }); }
+    this.tone(150 * rate, 0.07, 0.16, 'sine', 90); // 빈 나무판의 '통'
+  }
+  // 코드로 만든 짧은 음(줄이 자라는 도미솔, 이긴 다섯 돌)
+  tone(f, dur = 0.09, vol = 0.2, type = 'triangle', to = 0, delay = 0) {
+    if (!this.ctx || S.settings.sfx <= 0 || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime + delay, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.006); g.gain.exponentialRampToValueAtTime(0.001, t + dur + 0.05);
+    o.connect(g); g.connect(this.gain); o.start(t); o.stop(t + dur + 0.08);
   }
   // 배경 음악
   bgm(name, force) {
@@ -48,32 +75,44 @@ class Sound {
     if (this.cur === name && !force && this.el) return;
     this.cur = name;
     const old = this.el;
-    if (old) this.fade(old, old.volume, 0, 600, () => { old.pause(); old.src = ''; });
+    if (old) this.fade(old, 0, 600, () => { old.pause(); old.src = ''; try { old._g?.disconnect(); } catch (e) {} });
     if (!name) { this.el = null; return; }
     const el = new Audio(base + 'bgm/' + name + '.mp3');
-    el.loop = true; el.volume = 0; el.preload = 'auto';
+    el.loop = true; el.volume = 0; el.preload = 'auto'; el._lv = trackGain(name);
+    this.wire(el);
     this.el = el;
-    const target = () => (this.ducked ? 0.25 : 1) * S.settings.bgm;
-    el.play().then(() => this.fade(el, 0, target(), 900)).catch(() => {});
+    if (S.settings.bgm <= 0) return;
+    el.play().then(() => this.fade(el, this.level(el), 900)).catch(() => {});
   }
-  fade(el, a, b, ms, done) {
-    const t0 = performance.now();
+  fade(el, to, ms, done) {
+    clearTimeout(el._ft); el._fade = (el._fade || 0) + 1;
+    if (el._g) {
+      const g = el._g.gain, t = this.ctx.currentTime;
+      g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(to, t + ms / 1000);
+      if (done) el._ft = setTimeout(done, ms + 30);
+      return;
+    }
+    const id = el._fade, t0 = performance.now(), a = el.volume;
     const step = (t) => {
-      const k = Math.min(1, (t - t0) / ms);
-      try { el.volume = Math.max(0, Math.min(1, a + (b - a) * k)); } catch (e) {}
+      if (id !== el._fade) return;
+      const k = Math.max(0, Math.min(1, (t - t0) / ms));
+      try { el.volume = Math.max(0, Math.min(1, a + (to - a) * k)); } catch (e) {}
       if (k < 1) requestAnimationFrame(step); else done && done();
     };
     requestAnimationFrame(step);
   }
   duck(on) {
     this.ducked = on;
-    if (this.el) this.fade(this.el, this.el.volume, (on ? 0.25 : 1) * S.settings.bgm, 300);
+    if (this.el) this.fade(this.el, this.level(), on ? 60 : 500);
   }
   // 짧은 효과음 동안 배경 음악을 줄였다가 다시
   jingle(n, ms = 2500) { this.duck(true); this.play(n); clearTimeout(this._dt); this._dt = setTimeout(() => this.duck(false), ms); }
 }
 export const sound = new Sound();
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && sound.ctx && sound.ctx.state !== 'running') sound.ctx.resume().catch(() => {});
   if (!sound.el) return;
-  if (document.hidden) sound.el.pause(); else sound.el.play().catch(() => {});
+  if (document.hidden) sound.el.pause(); else if (S.settings.bgm > 0) sound.el.play().catch(() => {});
 });
+// 전화나 다른 앱이 소리를 가져갔다 돌아오면 다음 손짓에 다시 깨운다
+addEventListener('pointerup', () => { if (sound.ctx && sound.ctx.state !== 'running') sound.ctx.resume().catch(() => {}); if (sound.el?.paused && S.settings.bgm > 0 && !document.hidden) sound.el.play().catch(() => {}); }, true);

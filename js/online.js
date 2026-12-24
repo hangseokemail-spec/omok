@@ -13,7 +13,7 @@ const LETTER_DAYS = 3;
 const SHOW_DAYS = 14; // 접속하지 않은 사람은 최근 2주 안에 왔던 사람만 보여 준다
 
 class Online {
-  constructor() { this.members = new Map(); this.h = {}; this.state = 'off'; this.game = null; this.status = 'idle'; this.lastSeen = {}; this.offs = []; this.gen = 0; this.gameOff = null; this.offset = 0; }
+  constructor() { this.members = new Map(); this.h = {}; this.state = 'off'; this.game = null; this.status = 'idle'; this.lastSeen = {}; this.offs = []; this.gen = 0; this.gameOff = null; this.offset = 0; this.downAt = 0; this.attached = false; this.backlog = []; this.seen = new Set(); }
   // 이 창(기기)을 구분하는 표 — 같은 프로필이 두 기기에서 켜져 있는지 알아내려고
   get dev() { if (!this._dev) { try { this._dev = sessionStorage.getItem('omok-dev') || rid(6); sessionStorage.setItem('omok-dev', this._dev); } catch (e) { this._dev = rid(6); } } return this._dev; }
   // 서버 시각(기기마다 시계가 달라도 같은 기준으로 비교)
@@ -21,7 +21,7 @@ class Online {
   stamp() { return this.L ? this.L.serverTimestamp() : Date.now(); }
   on(ev, fn) { (this.h[ev] = this.h[ev] || []).push(fn); return () => { this.h[ev] = this.h[ev].filter(f => f !== fn); }; }
   emit(ev, ...a) { for (const f of this.h[ev] || []) try { f(...a); } catch (e) { console.error(e); } }
-  setState(s, info) { this.state = s; this.emit('state', s, info); }
+  setState(s, info) { this.downAt = s === 'on' ? 0 : this.downAt || Date.now(); this.state = s; this.emit('state', s, info); }
 
   async connect(family, me) {
     if (!family || !me) return;
@@ -172,6 +172,8 @@ class Online {
     for (const pid of Object.keys(players)) { const ph = this.photoOf(pid); players[pid] = { ...players[pid], photo: ph }; }
     this.game = { ...s, players, oppPid, myColor: s.black === this.me.pid ? 1 : 2 };
     this.lastSeen[oppPid] = Date.now();
+    // 대국 화면이 뜨기 전(VS 화면)에 온 수를 모아 둔다
+    this.attached = false; this.backlog = []; this.seen = new Set(); this.wantRematch = this.oppRematch = false;
     this.watchGame(s.gid);
     this.setStatus('playing');
     this.emit('start', this.game);
@@ -183,9 +185,23 @@ class Online {
     this.gameOff = this.L.onChildAdded(this.R('g/' + gid), s => {
       const m = s.val();
       if (!m || !this.game || this.game.gid !== gid || m.by === this.me.pid) return;
+      if (this.seen.has(s.key)) return; // 다시 연결되면 처음부터 또 오므로 한 번 본 것은 지나친다
+      this.seen.add(s.key);
       this.lastSeen[m.by] = Date.now();
-      this.emit('game', m);
+      if (this.attached) this.emit('game', m); else this.backlog.push(m);
     });
+  }
+  // 대국 화면이 준비됐다: 모아 둔 메시지를 차례대로 넘긴다
+  attach() { if (this.attached) return; this.attached = true; for (const m of this.backlog.splice(0)) this.emit('game', m); }
+  // 상대가 1분 동안 조용할 때 '내가 이겼다'고 적고, 정말 내가 먼저인지 서버 기록으로 확인한다.
+  // 'me' 내가 이김 · 'opp' 상대가 먼저 적음 · 'gone' 상대가 이미 정리하고 나감 · null 내 연결이 불안해 아직 모름
+  async claimAbsent() {
+    const g = this.game; if (!g || !this.ready() || this.state !== 'on') return null;
+    try {
+      await this.L.push(this.R('g/' + g.gid), { t: 'dc', by: this.me.pid, ts: this.stamp() });
+      const list = []; (await this.L.get(this.R('g/' + g.gid))).forEach(s => { list.push({ k: s.key, ...s.val() }); });
+      return judgeAbsent(list, this.me.pid);
+    } catch (e) { return null; }
   }
   send(m) { if (this.game) this.push('g/' + this.game.gid, { ...m, by: this.me.pid, ts: this.stamp() }); }
   requestRematch() { this.send({ t: 're' }); this.wantRematch = true; this.checkRematch(); }
@@ -207,5 +223,12 @@ class Online {
     this.game = null; this.wantRematch = this.oppRematch = false;
     this.setStatus('idle');
   }
+}
+// 서버에 남은 메시지로 '연결 끊김' 판정: 먼저 적은 쪽 하나만 이긴다
+export function judgeAbsent(list, me) {
+  const dc = list.filter(m => m.t === 'dc').sort((a, b) => (a.ts - b.ts) || (a.k < b.k ? -1 : 1));
+  if (!dc.length) return null;
+  if (dc[0].by !== me) return 'opp';
+  return list.some(m => m.t !== 'dc') ? 'me' : 'gone';
 }
 export const online = new Online();
