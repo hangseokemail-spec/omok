@@ -64,11 +64,29 @@ class Sound {
   // 코드로 만든 짧은 음(줄이 자라는 도미솔, 이긴 다섯 돌)
   tone(f, dur = 0.09, vol = 0.2, type = 'triangle', to = 0, delay = 0) {
     if (!this.ctx || S.settings.sfx <= 0 || this.ctx.state !== 'running') return;
+    delay += this._late || 0;
     const t = this.ctx.currentTime + delay, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    if (delay > 0.05) this.keep(o);
     o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.006); g.gain.exponentialRampToValueAtTime(0.001, t + dur + 0.05);
     o.connect(g); g.connect(this.gain); o.start(t); o.stop(t + dur + 0.08);
   }
+  // 코드로 만든 소음(먼지·바람·얼음). to가 있으면 그 높이로 쓸려 간다
+  noise(dur = 0.2, vol = 0.2, freq = 800, q = 1, delay = 0, to = 0) {
+    if (!this.ctx || S.settings.sfx <= 0 || this.ctx.state !== 'running') return;
+    delay += this._late || 0;
+    if (!this._nz) { const n = this.ctx.sampleRate, b = this.ctx.createBuffer(1, n, n), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; this._nz = b; }
+    const t = this.ctx.currentTime + delay, s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    if (delay > 0.05) this.keep(s);
+    s.buffer = this._nz; s.loop = true; f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(freq, t); if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(0.02, dur / 4)); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    s.connect(f); f.connect(g); g.connect(this.gain); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.03);
+  }
+  // fn 안에서 만드는 소리를 모두 sec초 늦춘다
+  later(sec, fn) { this._late = sec; try { fn(); } finally { this._late = 0; } }
+  // 아직 나지 않은 소리는 기억해 두었다가 화면을 떠나거나 무를 때 거둔다
+  keep(n) { (this._wait = this._wait || new Set()).add(n); n.onended = () => this._wait.delete(n); }
+  hush() { for (const n of this._wait || []) try { n.stop(); } catch (e) {} this._wait?.clear(); }
   // 배경 음악
   bgm(name, force) {
     if (!this.unlocked) { this.pendingBgm = name; return; }

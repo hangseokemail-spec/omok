@@ -4,5 +4,5 @@
   "private": true,
   "type": "module",
   "description": "오목 별빛 대모험 - 초등학생을 위한 오목 웹게임",
-  "scripts": { "test": "node tests/rules.test.mjs && node tests/engine.test.mjs" }
+  "scripts": { "test": "node tests/rules.test.mjs && node tests/fx.test.mjs && node tests/engine.test.mjs" }
 }
