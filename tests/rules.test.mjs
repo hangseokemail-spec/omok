@@ -164,7 +164,7 @@ await t('단계 난이도: 기준점은 계속 오르고, 비켜 놓는 값은 �
 await t('온라인 연결 끊김: 둘이 함께 적어도 먼저 적은 한쪽만 이긴다', () => {
   const list = [{ k: 'a', t: 'mv', by: 'p1', ts: 1 }, { k: 'c', t: 'dc', by: 'p2', ts: 50 }, { k: 'b', t: 'dc', by: 'p1', ts: 50 }];
   assert.equal(judgeAbsent(list, 'p1'), 'me'); assert.equal(judgeAbsent(list, 'p2'), 'opp');
-  assert.equal(judgeAbsent([list[2]], 'p1'), 'gone'); assert.equal(judgeAbsent([], 'p1'), null);
+  assert.equal(judgeAbsent([list[2]], 'p1'), 'gone'); assert.equal(judgeAbsent([{ k: 'a', t: 'ping', by: 'p1', ts: 40 }, list[2]], 'p1'), 'gone'); assert.equal(judgeAbsent([], 'p1'), null);
 });
 await t('옛 저장 기록: 별·보스·업적·점수·장식이 그대로이고, 잠긴 앞 단계만 열린다', async () => {
   const old = { pid: 'p1', name: '시험', avatar: '🐰', xp: 77, level: 23, boxes: 2, favScenes: ['snow'],

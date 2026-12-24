@@ -229,6 +229,6 @@ export function judgeAbsent(list, me) {
   const dc = list.filter(m => m.t === 'dc').sort((a, b) => (a.ts - b.ts) || (a.k < b.k ? -1 : 1));
   if (!dc.length) return null;
   if (dc[0].by !== me) return 'opp';
-  return list.some(m => m.t !== 'dc') ? 'me' : 'gone';
+  return list.some(m => m.by !== me) ? 'me' : 'gone'; // 내가 돌아와 보낸 신호는 세지 않는다
 }
 export const online = new Online();

@@ -51,7 +51,7 @@ function modal(html, { cls = '', dismiss = true } = {}) {
   m.innerHTML = `<div class="modal ${cls}">${html}</div>`;
   $('#modals').appendChild(m);
   let done; const p = new Promise(r => done = r);
-  const close = (v) => { if (!m.isConnected) return; m.classList.add('out'); setTimeout(() => m.remove(), 200); done(v); };
+  const close = m.closeModal = (v) => { if (!m.isConnected) return; m.classList.add('out'); setTimeout(() => m.remove(), 200); done(v); };
   if (dismiss) m.addEventListener('pointerdown', e => { if (e.target === m) close(null); });
   m.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { sound.play('click'); close(b.dataset.v); } });
   return { el: m, close, done: p };
@@ -530,6 +530,7 @@ function startLocal(cfg) {
 }
 
 function startGame(g, ctx) {
+  if (gctx?.mode === 'online' && ctx.mode !== 'online' && online.game) online.leaveGame(); // 온라인 판을 두고 떠나면 친구에게 바로 알린다
   G?.destroy();
   g.t0 = Date.now();
   G = g; gctx = ctx; go('game');
@@ -1373,6 +1374,7 @@ async function onInvite(inv) {
 }
 async function onOnlineStart(og) {
   const p = P();
+  $$('#modals .modal-back').forEach(m => m.closeModal?.(null)); // 단계 창이 대국 위에 남지 않게
   if (G && G.mode === 'online' && G.over) { G.destroy(); G = null; setSad(false); }
   const me = og.players[p.pid], op = og.players[og.oppPid];
   const myColor = og.myColor;

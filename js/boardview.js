@@ -216,7 +216,7 @@ export class BoardView {
     }
     for (const L of [this.hl.warnLook, this.hl.look]) if (L) this.lookOver(L, pulse);
     for (const q of this.glows) this.glowLine(q, t);
-    for (const d of this.dust) { const k = (t - d.t0) / 260; if (k < 0) continue; g.fillStyle = `rgba(150,110,60,${0.5 * (1 - k)})`; g.beginPath(); g.arc(this.pos(d.x) + Math.cos(d.a) * c * (0.42 + d.v * k), this.pos(d.y) + Math.sin(d.a) * c * (0.42 + d.v * k), c * 0.07 * (1 - k * 0.5), 0, 6.283); g.fill(); }
+    for (const d of this.dust) { const k = (t - d.t0) / 260; if (k < 0 || k >= 1) continue; g.fillStyle = `rgba(150,110,60,${0.5 * (1 - k)})`; g.beginPath(); g.arc(this.pos(d.x) + Math.cos(d.a) * c * (0.42 + d.v * k), this.pos(d.y) + Math.sin(d.a) * c * (0.42 + d.v * k), c * 0.07 * (1 - k * 0.5), 0, 6.283); g.fill(); }
     // 마지막 수
     const lm = moves[moves.length - 1];
     if (lm && !this.win && !this.showNumbers && !(this.rule && !this.viewMoves && inInk(this.rule, lm[0], lm[1]))) { g.fillStyle = '#ff3b5c'; g.beginPath(); g.arc(this.pos(lm[0]), this.pos(lm[1]), c * 0.11, 0, 6.283); g.fill(); }
