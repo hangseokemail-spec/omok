@@ -1,7 +1,12 @@
 // 버전 정보 — 업데이트할 때마다 여기와 sw.js의 VERSION을 함께 올린다.
-export const VERSION = '1.12.1';
-export const BUILD_DATE = '2026-12-24';
+export const VERSION = '1.12.2';
+export const BUILD_DATE = '2026-12-25';
 export const CHANGELOG = [
+  {
+    v: '1.12.2', date: '2026-12-25', items: [
+      '홈 화면 아이콘이 바둑돌 다섯 알을 놓는 아기 호랑이로 바뀌었어요',
+    ],
+  },
   {
     v: '1.12.1', date: '2026-12-24', items: [
       '다섯을 이으면 돌이 차례로 뛰어올라 별자리가 돼요. 카시오페이아, 왕관, 북두칠성 가운데 무엇이 뜰까요?',
