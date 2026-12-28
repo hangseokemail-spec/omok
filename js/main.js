@@ -240,7 +240,7 @@ function autoProfile() {
   const np = newProfile(name.slice(0, 8), av); np.autoName = true;
   touchDay(np); const got = checkAchievements(np, null); save();
   connectOnline(); go('home');
-  toast(`${guideFace('clap')} <b>${esc(np.name)}</b>(으)로 들어왔어요! 위에서 이름을 바꿀 수 있어요`, 3500);
+  toast(`${guideFace('clap')} <b>${esc(np.name)}</b> 이름으로 시작해요! 위에서 이름을 바꿀 수 있어요`, 3500);
   showAchievements(got);
   return np;
 }
@@ -286,7 +286,7 @@ SCREENS.profiles = () => {
   app.innerHTML = `<div class="panel center-col"><h1 class="logo">⚫ 오목 별빛 대모험 ⚪</h1><p class="sub">누가 할까요?</p>
     <div class="profile-grid">${list.map(p => `<button class="profile-card" data-pid="${p.pid}"><span class="av-big">${avatarOf(p)}</span><b>${esc(p.name)}</b>${titleBadge(p)}${tierBadge(p.rating.step)}</button>`).join('')}
     <button class="profile-card add" data-add="1"><span class="av-big">➕</span><b>새 프로필</b><small>한 사람씩 만들어요</small></button>
-    <button class="profile-card add" data-login="1"><span class="av-big">🔑</span><b>아이디로<br>들어가기</b><small>내 아이디·비밀번호로</small></button></div>
+    <button class="profile-card add" data-login="1"><span class="av-big">🔑</span><b>아이디로<br>들어가기</b><small>내 아이디와 비밀번호</small></button></div>
     <p class="hint-text">다른 기기에서 하던 기록은 🔑 아이디로 들어가면 그대로 이어져요.</p></div>`;
   app.onclick = async e => {
     if (e.target.closest('[data-login]')) { showLogin(); return; }
@@ -494,12 +494,12 @@ async function stageModalIn(n, skip) {
   const p = P(), info = stageInfo(n), st = p.stages[n]?.stars || 0, L = limitsFor(n);
   const pers = { calm: '느긋함', diag: '대각선 좋아함', defense: '수비형', attack: '공격형', tricky: '변칙형', wall: '철벽 수비형', reader: '수읽기형', perfect: '완벽형', balanced: '균형형' }[info.foe.personality];
   const helper = (p.stageLoss?.[n] || 0) >= 3;
-  const v = await modal(`<div class="stage-head ${info.boss ? 'is-boss' : ''}"><span class="foe-big">${foeFace(info.foe)}</span><div><h2>${n}단계 ${info.typeIcon} ${info.typeName}</h2><p>상대: <b>${esc(info.foe.name)}</b> (${pers})</p></div></div>
-    ${info.rule ? ruleCard(info.rule) : ''}
+  const v = await modal(`<div class="stage-head ${info.boss ? 'is-boss' : ''}"><span class="foe-big">${foeFace(info.foe)}</span><div><h2>${n}단계 ${info.typeIcon} ${info.typeName}</h2><p>상대: <b>${esc(info.foe.name)}</b> (${pers})${info.rule ? `<span class="st-now"> · ${'★'.repeat(st)}${'☆'.repeat(3 - st)}</span>` : ''}</p></div></div>
+    ${info.rule ? `<ul class="mis-top"><li>⭐ 이기기</li><li>⭐⭐ 무르기·힌트 없이 이기기</li><li>⭐⭐⭐ <b>${esc(info.missionText)}</b></li></ul>${ruleCard(info.rule)}` : ''}
     <ul class="stage-rules">
       <li>⭐ 이기기</li><li>⭐⭐ 무르기·힌트 없이 이기기</li><li>⭐⭐⭐ 미션: ${esc(info.missionText)}</li>
-      ${info.type === 'white' ? '<li>⚪ 이번엔 내가 백(나중에 둠)!</li>' : ''}${info.speed ? `<li>⏱️ 한 수 ${info.speed}초 안에!</li>` : ''}
-      ${info.type === 'rocks' ? '<li>🪨 바위 칸에는 아무도 못 둬요</li>' : ''}${info.type === 'setup' ? '<li>🧩 돌 몇 개가 미리 놓여 있어요</li>' : ''}
+      ${info.type === 'white' ? '<li class="x">⚪ 이번엔 내가 백(나중에 둠)!</li>' : ''}${info.speed ? `<li class="x">⏱️ 한 수 ${info.speed}초 안에!</li>` : ''}
+      ${info.type === 'rocks' ? '<li class="x">🪨 바위 칸에는 아무도 못 둬요</li>' : ''}${info.type === 'setup' ? '<li class="x">🧩 돌 몇 개가 미리 놓여 있어요</li>' : ''}
       <li>↩ 무르기 ${L.undo < 0 ? '마음껏' : L.undo + '번'} · 💡 힌트 ${L.hint}번</li>
     </ul>
     <p class="cur-stars">지금 별: ${'★'.repeat(st)}${'☆'.repeat(3 - st)}</p>
@@ -546,7 +546,7 @@ SCREENS.game = () => {
   const pl = c => g.players[c];
   const info = ctx.info;
   const label = ctx.mode === 'ai' ? `${info.n}단계 ${info.typeIcon} ${info.typeName}` : ctx.mode === 'local' ? ctx.cfg.magic ? '✨ 마법 오목' : `👫 둘이 하기${ctx.cfg.ranked ? ' · 🏅 랭크전' : ''}` : `🌐 ${ctx.og.mode === 'rank' ? '🏅 랭크전' : '🕊️ 친선전'}`;
-  const sub = ctx.mode === 'ai' ? `${info.rule ? `<b class="rule-chip">${ruleTitle(info.rule)}</b> ` : ''}미션: ${esc(info.missionText)} <span id="mis"></span>` : ctx.cfg?.magic ? '마법을 쓴 차례에는 다섯을 못 만들어요' : `무대: ${sc.name}`;
+  const sub = ctx.mode === 'ai' ? `${info.rule ? `<b class="rule-chip">${ruleTitle(info.rule)}</b> ` : ''}미션<span class="mis-t">: ${esc(info.missionText)}</span> <span id="mis"></span>` : ctx.cfg?.magic ? '마법을 쓴 차례에는 다섯을 못 만들어요' : `무대: ${sc.name}`;
   app.innerHTML = `<div class="game" id="game">
     <div class="hud"><button class="btn-icon" id="exit">◀</button><div class="hud-mid"><b>${label}</b><small>${sub}</small></div><button class="btn-icon nosnd" id="mute">${S.settings.bgm > 0 ? '🎵' : '🔇'}</button></div>
     <div class="players">${[1, 2].map(c => `<div class="pl" data-c="${c}"><span class="av">${plFace(pl(c))}</span><span class="nm">${esc(pl(c).name)}</span>
@@ -614,7 +614,18 @@ function layoutSides(ctx) {
   const up = b.top - area.top, down = area.bottom - b.bottom, side = b.left;
   const put = (el, x, y, w) => { el.style.left = x - o.left + 'px'; el.style.top = y - o.top + 'px'; el.style.width = w + 'px'; };
   const wide = side >= 190;
+  if (getComputedStyle(box).display === 'grid') { // 휴대폰 가로: 왼쪽 기둥 아래에 상대, 오른쪽 기둥 가운데에 안내
+    const l = $('.players').getBoundingClientRect(), c = $('.controls').getBoundingClientRect(), m = $('#turnmsg').getBoundingClientRect();
+    if (foe) {
+      const sz = Math.min(170, l.width - 10, o.bottom - l.bottom - 62);
+      foe.hidden = sz < 60; foe.className = foe.className.replace(/ ?(wide|phone-side)/g, '') + ' phone-side';
+      foe.style.setProperty('--fs', sz + 'px'); put(foe, l.left, o.bottom - sz - 2, l.width);
+    }
+    tp.className = 'tip side phone-side'; put(tp, c.left, Math.max(m.bottom, m.top + 26) + 8, c.width);
+    return;
+  }
   if (foe) {
+    foe.classList.remove('phone-side');
     const sz = wide ? Math.min(190, side - 40) : Math.min(124, up + 6);
     foe.hidden = !wide && up < 62; foe.classList.toggle('wide', wide);
     foe.style.setProperty('--fs', sz + 'px');
@@ -648,7 +659,7 @@ function foeMood(m, say, ms = 1500) {
 // 보스 등장: 크게 내려앉고 판이 살짝 흔들린다
 function bossIn(info) {
   const d = document.createElement('div'); d.className = 'boss-in';
-  d.innerHTML = `<span>${foeFace(info.foe)}</span><b>보스 ${esc(info.foe.name)}</b>${info.rule ? `<small>${ruleTitle(info.rule)}</small>` : ''}`;
+  d.innerHTML = `<span>${foeFace(info.foe)}</span><b>보스 ${esc(info.foe.name)}</b>${info.rule ? `<small>${ruleTitle(info.rule)}</small>` : ''}<small class="bi-mis">🎯 미션: ${esc(info.missionText)}</small>`;
   $('#sfx')?.appendChild(d); setTimeout(() => shake($('.board-area'), 180), 330); setTimeout(() => d.remove(), 1500);
 }
 function banner(text, cls = '') {
