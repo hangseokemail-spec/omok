@@ -546,7 +546,7 @@ SCREENS.game = () => {
   const pl = c => g.players[c];
   const info = ctx.info;
   const label = ctx.mode === 'ai' ? `${info.n}단계 ${info.typeIcon} ${info.typeName}` : ctx.mode === 'local' ? ctx.cfg.magic ? '✨ 마법 오목' : `👫 둘이 하기${ctx.cfg.ranked ? ' · 🏅 랭크전' : ''}` : `🌐 ${ctx.og.mode === 'rank' ? '🏅 랭크전' : '🕊️ 친선전'}`;
-  const sub = ctx.mode === 'ai' ? `${info.rule ? `<b class="rule-chip">${ruleTitle(info.rule)}</b> ` : ''}미션: ${esc(info.missionText)} <span id="mis"></span>` : ctx.cfg?.magic ? '마법을 쓴 차례에는 다섯을 못 만들어요' : `무대: ${sc.name}`;
+  const sub = ctx.mode === 'ai' ? `${info.rule ? `<b class="rule-chip">${ruleTitle(info.rule)}</b> ` : ''}미션<span class="mis-t">: ${esc(info.missionText)}</span> <span id="mis"></span>` : ctx.cfg?.magic ? '마법을 쓴 차례에는 다섯을 못 만들어요' : `무대: ${sc.name}`;
   app.innerHTML = `<div class="game" id="game">
     <div class="hud"><button class="btn-icon" id="exit">◀</button><div class="hud-mid"><b>${label}</b><small>${sub}</small></div><button class="btn-icon nosnd" id="mute">${S.settings.bgm > 0 ? '🎵' : '🔇'}</button></div>
     <div class="players">${[1, 2].map(c => `<div class="pl" data-c="${c}"><span class="av">${plFace(pl(c))}</span><span class="nm">${esc(pl(c).name)}</span>

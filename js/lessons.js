@@ -71,7 +71,7 @@ export function lessonBoard(rows) {
     const k = { B: '<i class="lb-s b"></i>', W: '<i class="lb-s w"></i>', g: '<i class="lb-s b ghost"></i><i class="lb-m g"></i>', r: '<i class="lb-m r"></i>', o: '<i class="lb-m o"></i>', x: '<i class="lb-x">✕</i>', 1: '<i class="lb-s b"></i><i class="lb-m g"></i>', 2: '<i class="lb-s w"></i><i class="lb-m g"></i>', R: '<i class="lb-r"></i>' }[ch] || '';
     return `<span>${k}</span>`;
   };
-  return `<div class="lesson-board" style="--w:${w}">${rows.map(r => [...r].map(cell).join('')).join('')}</div>`;
+  return `<div class="lesson-board" style="--w:${w};--h:${rows.length}">${rows.map(r => [...r].map(cell).join('')).join('')}</div>`;
 }
 
 // 판에서 (x,y) 둘레만 오려 낸 작은 그림. 그 돌에는 초록 테두리
