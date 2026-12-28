@@ -495,7 +495,7 @@ async function stageModalIn(n, skip) {
   const pers = { calm: '느긋함', diag: '대각선 좋아함', defense: '수비형', attack: '공격형', tricky: '변칙형', wall: '철벽 수비형', reader: '수읽기형', perfect: '완벽형', balanced: '균형형' }[info.foe.personality];
   const helper = (p.stageLoss?.[n] || 0) >= 3;
   const v = await modal(`<div class="stage-head ${info.boss ? 'is-boss' : ''}"><span class="foe-big">${foeFace(info.foe)}</span><div><h2>${n}단계 ${info.typeIcon} ${info.typeName}</h2><p>상대: <b>${esc(info.foe.name)}</b> (${pers})</p></div></div>
-    ${info.rule ? ruleCard(info.rule) : ''}
+    ${info.rule ? `<p class="mis-top">⭐⭐⭐ 미션: <b>${esc(info.missionText)}</b></p>${ruleCard(info.rule)}` : ''}
     <ul class="stage-rules">
       <li>⭐ 이기기</li><li>⭐⭐ 무르기·힌트 없이 이기기</li><li>⭐⭐⭐ 미션: ${esc(info.missionText)}</li>
       ${info.type === 'white' ? '<li>⚪ 이번엔 내가 백(나중에 둠)!</li>' : ''}${info.speed ? `<li>⏱️ 한 수 ${info.speed}초 안에!</li>` : ''}
@@ -659,7 +659,7 @@ function foeMood(m, say, ms = 1500) {
 // 보스 등장: 크게 내려앉고 판이 살짝 흔들린다
 function bossIn(info) {
   const d = document.createElement('div'); d.className = 'boss-in';
-  d.innerHTML = `<span>${foeFace(info.foe)}</span><b>보스 ${esc(info.foe.name)}</b>${info.rule ? `<small>${ruleTitle(info.rule)}</small>` : ''}`;
+  d.innerHTML = `<span>${foeFace(info.foe)}</span><b>보스 ${esc(info.foe.name)}</b>${info.rule ? `<small>${ruleTitle(info.rule)}</small>` : ''}<small class="bi-mis">🎯 미션: ${esc(info.missionText)}</small>`;
   $('#sfx')?.appendChild(d); setTimeout(() => shake($('.board-area'), 180), 330); setTimeout(() => d.remove(), 1500);
 }
 function banner(text, cls = '') {
