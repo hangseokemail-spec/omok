@@ -1,7 +1,13 @@
 // 버전 정보 — 업데이트할 때마다 여기와 sw.js의 VERSION을 함께 올린다.
-export const VERSION = '1.12.2';
-export const BUILD_DATE = '2026-12-25';
+export const VERSION = '1.12.3';
+export const BUILD_DATE = '2026-12-28';
 export const CHANGELOG = [
+  {
+    v: '1.12.3', date: '2026-12-28', items: [
+      '휴대폰을 가로로 돌리면 바둑판이 화면 높이에 꽉 차요. 이름과 상대는 왼쪽, 안내와 단추는 오른쪽에 있어요',
+      '휴대폰 가로에서 「시작!」 단추와 결과 별이 잘리지 않아요',
+    ],
+  },
   {
     v: '1.12.2', date: '2026-12-25', items: [
       '홈 화면 아이콘이 바둑돌 다섯 알을 놓는 아기 호랑이로 바뀌었어요',
