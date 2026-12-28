@@ -695,7 +695,7 @@ body:has(#app.screen-home) .scene .deco { display: none; }   /* 무대가 어둡
 .boss-in span { font-size: min(58vw, 44vh, 340px); line-height: 1; display: block; } .boss-in .avimg { display: block; filter: drop-shadow(0 0 4px #fff) drop-shadow(0 10px 10px rgba(74, 58, 49, .35)); }
 .boss-in b, .boss-in small { display: table; margin: 4px auto 0; font-weight: 400; background: #fffdf8; border: 2.5px solid var(--line); border-radius: 18px; padding: 6px 20px; font-size: 30px; opacity: 1; }
 .boss-in small { background: #ffe39a; font-size: 21px; } .boss-in .bi-mis { background: #fffdf8; font-size: 19px; }
-.mis-top { display: none; }
+.mis-top, .st-now { display: none; }
 @keyframes bossIn { 0% { transform: translate(-50%, -130%) scale(.9, 1.1); opacity: 0; } 20% { transform: translate(-50%, -50%) scale(.95, 1.06); opacity: 1; } 27% { transform: translate(-50%, -46%) scale(1.1, .88); } 38%, 84% { transform: translate(-50%, -50%); opacity: 1; } 100% { transform: translate(-50%, -58%) scale(.94); opacity: 0; } }
 .rulecard { background: #fff3d6; border: 2px solid var(--line); border-radius: var(--wob); padding: 8px 10px 10px; margin: 10px 0; }
 .rulecard h3 { font-size: 21px; margin: 0 0 6px; }
@@ -766,8 +766,10 @@ label.check { min-height: 44px; display: flex; align-items: center; }
 @media (max-height: 499px) and (orientation: landscape) {
   .modal:has(.stage-head) > .row:last-child { position: sticky; bottom: -12px; background: #fffcf6; margin: 0 -4px -12px; padding: 6px 4px 10px; }
   .stage-head.is-boss .foe-big { font-size: 30px; } .modal:has(.rc-row) .stage-head { gap: 8px; } .rc-row svg { max-width: min(76px, 17vh); } .rc-row figcaption { font-size: 14px; } .rc-row figcaption b { font-size: 16px; } .modal .rulecard { margin: 2px 0 0; padding: 4px 10px 6px; } .modal .rulecard h3 { margin: 0 0 2px; } .stage-head p { margin: 2px 0; }
-  .modal .mis-top { display: block; margin: 4px 0 2px; font-size: 16px; } .mis-top b { font-weight: 400; color: #b3541e; }
-  .modal .stage-rules { margin: 6px 0; padding-top: 6px; padding-bottom: 6px; } .modal .cur-stars { margin: 4px 0; }
+  /* 보스 단계: 별 조건 셋을 제목 오른쪽에 올려 밀지 않고 다 보이게. 아래 목록에는 이 판만의 규칙(백, 시간, 바위)만 남긴다 */
+  .modal:has(.rc-row) { position: relative; } .modal .mis-top { display: block; position: absolute; right: 20px; top: 12px; max-width: 300px; margin: 0; padding: 0; list-style: none; text-align: left; font-size: 16px; line-height: 1.4; word-break: keep-all; } .mis-top b { font-weight: 400; color: #b3541e; }
+  .stage-head .st-now { display: inline; color: #b3541e; white-space: nowrap; } .modal:has(.rc-row) .cur-stars, .modal:has(.rc-row) .stage-rules li:not(.x), .modal:has(.rc-row) .stage-rules:not(:has(.x)) { display: none; }
+  .modal .stage-rules { margin: 6px 0; padding-top: 6px; padding-bottom: 6px; } .modal .cur-stars { margin: 0; }
 }
 /* 오목 교실: 그림은 왼쪽, 글과 단추는 오른쪽. 「다음」이 늘 보인다 */
 @media (max-height: 499px) and (orientation: landscape) {

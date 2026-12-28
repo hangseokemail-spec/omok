@@ -494,12 +494,12 @@ async function stageModalIn(n, skip) {
   const p = P(), info = stageInfo(n), st = p.stages[n]?.stars || 0, L = limitsFor(n);
   const pers = { calm: '느긋함', diag: '대각선 좋아함', defense: '수비형', attack: '공격형', tricky: '변칙형', wall: '철벽 수비형', reader: '수읽기형', perfect: '완벽형', balanced: '균형형' }[info.foe.personality];
   const helper = (p.stageLoss?.[n] || 0) >= 3;
-  const v = await modal(`<div class="stage-head ${info.boss ? 'is-boss' : ''}"><span class="foe-big">${foeFace(info.foe)}</span><div><h2>${n}단계 ${info.typeIcon} ${info.typeName}</h2><p>상대: <b>${esc(info.foe.name)}</b> (${pers})</p></div></div>
-    ${info.rule ? `<p class="mis-top">⭐⭐⭐ 미션: <b>${esc(info.missionText)}</b></p>${ruleCard(info.rule)}` : ''}
+  const v = await modal(`<div class="stage-head ${info.boss ? 'is-boss' : ''}"><span class="foe-big">${foeFace(info.foe)}</span><div><h2>${n}단계 ${info.typeIcon} ${info.typeName}</h2><p>상대: <b>${esc(info.foe.name)}</b> (${pers})${info.rule ? `<span class="st-now"> · ${'★'.repeat(st)}${'☆'.repeat(3 - st)}</span>` : ''}</p></div></div>
+    ${info.rule ? `<ul class="mis-top"><li>⭐ 이기기</li><li>⭐⭐ 무르기·힌트 없이 이기기</li><li>⭐⭐⭐ <b>${esc(info.missionText)}</b></li></ul>${ruleCard(info.rule)}` : ''}
     <ul class="stage-rules">
       <li>⭐ 이기기</li><li>⭐⭐ 무르기·힌트 없이 이기기</li><li>⭐⭐⭐ 미션: ${esc(info.missionText)}</li>
-      ${info.type === 'white' ? '<li>⚪ 이번엔 내가 백(나중에 둠)!</li>' : ''}${info.speed ? `<li>⏱️ 한 수 ${info.speed}초 안에!</li>` : ''}
-      ${info.type === 'rocks' ? '<li>🪨 바위 칸에는 아무도 못 둬요</li>' : ''}${info.type === 'setup' ? '<li>🧩 돌 몇 개가 미리 놓여 있어요</li>' : ''}
+      ${info.type === 'white' ? '<li class="x">⚪ 이번엔 내가 백(나중에 둠)!</li>' : ''}${info.speed ? `<li class="x">⏱️ 한 수 ${info.speed}초 안에!</li>` : ''}
+      ${info.type === 'rocks' ? '<li class="x">🪨 바위 칸에는 아무도 못 둬요</li>' : ''}${info.type === 'setup' ? '<li class="x">🧩 돌 몇 개가 미리 놓여 있어요</li>' : ''}
       <li>↩ 무르기 ${L.undo < 0 ? '마음껏' : L.undo + '번'} · 💡 힌트 ${L.hint}번</li>
     </ul>
     <p class="cur-stars">지금 별: ${'★'.repeat(st)}${'☆'.repeat(3 - st)}</p>
