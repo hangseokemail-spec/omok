@@ -4,7 +4,7 @@
 //   on/<pid>    접속 상태(창을 닫거나 연결이 끊기면 서버가 자동으로 지움)
 //   in/<pid>/…  나에게 온 신청·대답 (읽으면 지움)
 //   g/<gid>/…   한 판의 수와 이모티콘
-import { cloudReady, famRef } from './cloud.js';
+import { cloudReady, famRef, joinProfile } from './cloud.js';
 import { isPhoto } from './photo.js';
 
 const rid = (n = 10) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
@@ -52,20 +52,24 @@ class Online {
     add(L.onChildAdded(R('on'), s => on(s))); add(L.onChildChanged(R('on'), s => on(s))); add(L.onChildRemoved(R('on'), s => on(s, true)));
     // 받은 편지함: 읽자마자 지운다
     add(L.onValue(L.ref(c.db, '.info/serverTimeOffset'), s => { this.offset = +s.val() || 0; }));
-    add(L.onChildAdded(R('in/' + me.pid), s => {
+    let inbox = false;
+    const openInbox = () => { if (inbox || gen !== this.gen) return; inbox = true; add(L.onChildAdded(R('in/' + me.pid), s => {
       const m = s.val(); L.remove(s.ref).catch(() => {});
       if (!m) return;
       const age = this.now() - (m.ts || 0);
       if (m.t === 'letter') { if (age < LETTER_DAYS * 86400000) this.onInbox(m); }
       else if (age < 120000) this.onInbox(m);
-    }));
+    }, () => { inbox = false; setTimeout(() => { if (gen === this.gen) joinProfile(family, this.me).then(openInbox); }, 61000); })); };
     // 연결될 때마다: 끊기면 접속 표시를 지우도록 서버에 맡겨 두고, 내 카드·상태를 올린다
-    add(L.onValue(L.ref(c.db, '.info/connected'), s => {
+    add(L.onValue(L.ref(c.db, '.info/connected'), async s => {
       if (s.val()) {
+        this.setState('on');
+        await joinProfile(family, this.me); // 주인으로 적힌 다음에야 내 편지함과 카드가 열린다
+        if (gen !== this.gen) return;
+        openInbox();
         // 같은 프로필이 다른 기기에서 이미 켜져 있는지 먼저 본다
         L.get(R('on/' + this.me.pid)).then(s => { const v = s.val(); if (v && v.dev && v.dev !== this.dev && this.now() - (+v.ts || 0) < STALE) { this.otherDev = v.dev; this.emit('dupe', v); } }).catch(() => {})
           .finally(() => L.onDisconnect(R('on/' + this.me.pid)).remove().then(() => { this.publishProfile(); this.setStatus(this.status); }).catch(() => {}));
-        this.setState('on');
       } else if (this.state === 'on') this.setState('reconnecting');
     }));
     if (this.game) this.watchGame(this.game.gid);

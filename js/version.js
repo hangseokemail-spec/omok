@@ -1,7 +1,12 @@
 // 버전 정보 — 업데이트할 때마다 여기와 sw.js의 VERSION을 함께 올린다.
-export const VERSION = '1.12.3';
-export const BUILD_DATE = '2026-12-28';
+export const VERSION = '1.12.4';
+export const BUILD_DATE = '2026-12-31';
 export const CHANGELOG = [
+  {
+    v: '1.12.4', date: '2026-12-31', items: [
+      '온라인에 저장한 기록을 주인만 읽고 고칠 수 있게 준비했어요',
+    ],
+  },
   {
     v: '1.12.3', date: '2026-12-28', items: [
       '휴대폰을 가로로 돌리면 바둑판이 화면 높이에 꽉 차요. 이름과 상대는 왼쪽, 안내와 단추는 오른쪽에 있어요',
