@@ -25,5 +25,26 @@ export function cloudReady() {
   readyP.catch(() => { readyP = null; }); // 실패하면 다음에 다시 시도
   return readyP;
 }
+// 내 프로필의 주인이라고 서버에 적는다(fam/<방>/mem/<pid>/<내 로그인>). 규칙은 여기 적힌 사람에게만 그 기록을 열어 준다.
+// 증거는 프로필 안에만 있는 비밀 글자(sk). 아직 없던 옛 기록은 만든 시각(created)으로 확인한다.
+export const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+const joined = new Map();
+export function joinProfile(fam, p) {
+  const uid = cloud.auth?.currentUser?.uid;
+  if (!uid || !p) return Promise.resolve(false);
+  if (!p.sk) p.sk = newKey();
+  const key = `${uid}/${fam}/${p.pid}`, old = joined.get(key);
+  if (old && (old.ok !== false || Date.now() - old.t < 60000)) return old.run; // 거절되면 1분 뒤부터 다시 해 본다
+  const it = { ok: null, t: 0 };
+  it.run = (async () => {
+    for (const proof of [`"sk":"${p.sk}"`, `"created":${p.created}`]) {
+      try { await cloud.lib.set(famRef(fam, `mem/${p.pid}/${uid}`), proof); return it.ok = true; } catch (e) {}
+    }
+    it.t = Date.now();
+    return it.ok = false;
+  })();
+  joined.set(key, it);
+  return it.run;
+}
 // 가족 폴더 안의 위치
 export const famRef = (fam, path) => cloud.lib.ref(cloud.db, `fam/${fam}/${path}`);

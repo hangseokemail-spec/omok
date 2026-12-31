@@ -20,7 +20,7 @@ import { ART } from './art.js';
 import { pickPhoto, isPhoto } from './photo.js';
 import { LESSONS, WORLD_TIPS, lessonBoard, cutBoard } from './lessons.js';
 import { ID_RULE, idOk, pwOk, normId, createAccount, login as accountLogin, changePassword, updateAccount, errMsg } from './account.js';
-import { sync, startSync, stopSync, logGame, loadGames, deleteRemote, pushSoon } from './sync.js';
+import { sync, startSync, stopSync, logGame, loadGames, deleteRemote, pushSoon, saveNow } from './sync.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -180,7 +180,7 @@ async function applyLogin(res) {
   else if ((res.upd || 0) >= (local.upd || 0)) { for (const k of Object.keys(local)) delete local[k]; Object.assign(local, fresh); }
   const p = S.profiles[res.pid];
   p.account = { id: res.id }; delete p.autoName; S.accRoom = S.familyCode;
-  setActive(p.pid); touchDay(p); save(); connectOnline(); go('home');
+  setActive(p.pid); touchDay(p); save(); reconnect(); go('home');
   sound.play('levelup'); toast(`${guideFace('clap')} <b>${esc(p.name)}</b>, 다시 만나서 반가워요! 이어서 해요`, 3000);
 }
 // 지금 프로필에 아이디 만들기
@@ -198,8 +198,9 @@ function showCreateAccount() {
     if (!idOk(id)) return fail(`아이디는 ${ID_RULE}로 써 주세요 (띄어쓰기·기호 없이)`);
     if (!pwOk(pw)) return fail('비밀번호를 4자 이상으로 써 주세요');
     if (pw !== pw2) return fail('비밀번호 두 개가 달라요');
+    await saveNow(p);
     const a = await createAccount(id, pw, p, S.familyCode);
-    p.account = { id: a.id }; delete p.autoName; S.accRoom = S.familyCode; save(); pushSoon();
+    p.account = { id: a.id }; delete p.autoName; S.accRoom = S.familyCode; save(); reconnect(); pushSoon();
     m.close('ok'); sound.play('achieve');
     await modal(`<div class="waiting"><span class="foe-big">🔑</span><h2>아이디를 만들었어요!</h2><p>아이디 <b>${esc(a.id)}</b></p>
       <p>다른 기기에서는 처음 화면이나 설정의 <b>"🔑 아이디로 들어가기"</b>를 누르고 이 아이디와 비밀번호를 쓰면 돼요.</p>
@@ -269,6 +270,8 @@ async function checkUpdate() {
     setTimeout(() => location.reload(), 2000);
   } catch (e) {}
 }
+// 로그인이 바뀌면 서버가 옛 연결의 읽기를 끊으므로 처음부터 다시 잇는다
+function reconnect() { stopSync(); online.disconnect(); connectOnline(); }
 function connectOnline() { startSync(); const p = P(); if (p) online.connect(S.familyCode, p); }
 
 function showChangelog() {

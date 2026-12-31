@@ -2,7 +2,7 @@
 //   fam/<방>/profiles/<pid>  { d: 프로필 전체(JSON 글자), upd: 마지막 저장 시각, name, avatar, level }
 //   fam/<방>/games/<pid>/<키> 한 판 기록 (덧붙이기만 가능)
 // 인터넷이 없을 때는 이 기기에 모아 뒀다가 연결되면 올린다.
-import { cloudReady, famRef, onConn } from './cloud.js';
+import { cloudReady, famRef, onConn, joinProfile } from './cloud.js';
 import { S, save, onSave, migrate } from './store.js';
 
 const rid = (n = 6) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
@@ -45,11 +45,13 @@ function got(s) {
   const local = S.profiles[pid];
   if (local && (v.upd || 0) > (local.upd || 0) && v.d !== sent[pid]) {
     // 다른 기기에서 더 나중에 저장한 기록 → 이 기기에 반영
+    const sk = local.sk;
     replaceInPlace(local, migrate(p)); local.upd = v.upd;
     sent[pid] = bodyOf(local);
+    if (!local.sk && sk) local.sk = sk;
     try { localStorage.setItem('omok-byeolbit-v1', JSON.stringify(S)); } catch (e) {}
     sync.emit('pulled', pid);
-  } else if (local && (v.upd || 0) === (local.upd || 0)) sent[pid] = bodyOf(local);
+  } else if (local && (v.upd || 0) === (local.upd || 0)) sent[pid] = v.d; // 맞추기 전에 이 기기에서 바뀐 것(비밀 글자 포함)이 있으면 올린다
   sync.emit('remote');
 }
 // 이 기기에 있는 프로필만 서버에서 지켜본다(다른 사람 기록은 받지 않음)
@@ -61,10 +63,10 @@ async function watchLocal() {
   for (const [pid, off] of watched) if (!S.profiles[pid]) { try { off(); } catch (e) {} watched.delete(pid); delete sync.remote[pid]; }
   const fresh = Object.keys(S.profiles).filter(pid => !watched.has(pid) && !watching.has(pid));
   fresh.forEach(pid => watching.add(pid));
-  await Promise.all(fresh.map(pid => L.get(R('profiles/' + pid)).then(got).catch(() => {})));
+  await Promise.all(fresh.map(pid => joinProfile(code, S.profiles[pid]).then(() => L.get(R('profiles/' + pid)).then(got)).catch(() => {})));
   for (const pid of fresh) {
     watching.delete(pid);
-    if (fam === code && S.profiles[pid] && !watched.has(pid)) watched.set(pid, L.onValue(R('profiles/' + pid), got));
+    if (fam === code && S.profiles[pid] && !watched.has(pid)) watched.set(pid, L.onValue(R('profiles/' + pid), got, () => { watched.delete(pid); setTimeout(watchLocal, 61000); })); // 끊기면 주인 확인부터 다시
   }
   if (fam !== code) return;
   if (!primed) { primed = true; flushGames(); }
@@ -76,6 +78,7 @@ async function migrateOld() {
   if (!old || !code || !L || old === code) return;
   try {
     for (const pid of Object.keys(S.profiles)) {
+      await joinProfile(old, S.profiles[pid]);
       const snap = await L.get(L.query(famRef(old, 'games/' + pid), L.limitToLast(300)));
       const items = []; snap.forEach(g => { items.push([g.key, g.val()]); });
       await Promise.all(items.map(([k, v]) => L.set(famRef(code, `games/${pid}/${k}`), v).catch(() => {})));
@@ -107,6 +110,8 @@ async function pushProfiles() {
       try { replaceInPlace(p, migrate(JSON.parse(r.data))); p.upd = r.upd; sent[p.pid] = bodyOf(p); sync.emit('pulled', p.pid); } catch (e) {}
       continue;
     }
+    await joinProfile(fam, p);
+    if (!fam) return;
     p.upd = Date.now();
     const d = bodyOf(p);
     sent[p.pid] = d;
@@ -115,6 +120,19 @@ async function pushProfiles() {
       .then(() => { sync.lastOk = Date.now(); sync.emit('saved', p.pid); })
       .catch(e => { console.warn('기록 저장 실패', e); delete sent[p.pid]; });
   }
+}
+
+// 지금 이 프로필을 서버에 올리고 끝날 때까지 기다린다(아이디를 만들기 바로 앞)
+export async function saveNow(p) {
+  const c = await cloudReady(), code = S.familyCode;
+  const run = async () => {
+    await joinProfile(code, p);
+    p.upd = Date.now();
+    const d = bodyOf(p);
+    await c.lib.set(famRef(code, 'profiles/' + p.pid), { d, upd: p.upd, name: p.name, avatar: p.avatar || '', level: p.level || 1 });
+    sent[p.pid] = d;
+  };
+  await Promise.race([run(), new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('offline'), { code: 'auth/network-request-failed' })), 12000))]);
 }
 
 // ---- 한 판 기록
@@ -133,8 +151,14 @@ async function flushGames() {
   try {
     const c = await cloudReady();
     for (const item of [...S.outbox]) {
+      if (S.profiles[item.pid]) await joinProfile(fam, S.profiles[item.pid]);
       try { await c.lib.set(famRef(fam, `games/${item.pid}/${item.k}`), item.rec); }
-      catch (e) { if (!/permission/i.test(e.message || '')) break; } // 이미 올라간 기록이면 권한 거부 → 지운다
+      catch (e) {
+        if (!/permission/i.test(e.message || '')) break;
+        // 거절됐을 때 이미 올라간 기록이면 지우고, 아니면 이 기기에 남겨 둔다
+        const there = await c.lib.get(famRef(fam, `games/${item.pid}/${item.k}`)).then(s => s.exists(), () => false);
+        if (!there) continue;
+      }
       S.outbox = S.outbox.filter(x => x.k !== item.k);
       save();
     }
@@ -162,6 +186,7 @@ export function adoptRemote(pid) {
 export async function deleteRemote(pid) {
   if (!S.familyCode) return;
   const c = await cloudReady(), L = c.lib, code = S.familyCode;
+  if (S.profiles[pid]) await joinProfile(code, S.profiles[pid]);
   await Promise.all(['profiles/', 'games/', 'card/', 'on/'].map(k => L.remove(famRef(code, k + pid)).catch(() => {})));
   S.outbox = (S.outbox || []).filter(x => x.pid !== pid); save();
 }

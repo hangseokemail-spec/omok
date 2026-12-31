@@ -2,7 +2,7 @@
 // - 비밀번호는 파이어베이스 로그인(이메일/비밀번호 방식)이 암호화해서 보관한다. 데이터베이스에는 그대로 적지 않는다.
 // - 데이터베이스 users/<계정>: { id, fam(방 이름), pid(프로필), name } — 본인만 읽고 쓸 수 있다.
 // - 아이들은 이메일이 없으니 아이디를 내부용 주소로 바꿔 쓴다(메일은 보내지 않음).
-import { cloudReady, cloud } from './cloud.js';
+import { cloudReady, cloud, joinProfile } from './cloud.js';
 
 export const ID_RULE = '한글·영문·숫자 2~12자';
 export const normId = id => String(id || '').trim().toLowerCase();
@@ -33,6 +33,7 @@ export async function createAccount(id, pw, p, fam) {
   const c = await cloudReady(), L = c.lib;
   const cred = await L.createUserWithEmailAndPassword(c.auth, emailOf(id), pwOf(pw));
   const uid = cred.user.uid;
+  await joinProfile(fam, p); // 새 로그인도 이 프로필의 주인으로
   await L.set(L.ref(c.db, 'users/' + uid), { id: normId(id), fam, pid: p.pid, name: p.name, created: Date.now() });
   c.uid = uid;
   return { id: normId(id), uid };

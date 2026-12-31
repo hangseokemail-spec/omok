@@ -4,18 +4,27 @@
     ".write": false,
     "fam": {
       "$fam": {
-        ".read": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/)",
+        "mem": {
+          "$pid": {
+            "$uid": {
+              ".read": "auth != null && auth.uid === $uid",
+              ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && auth.uid === $uid && $pid.matches(/^[a-z0-9]{6,24}$/) && newData.isString() && ((!root.child('fam/' + $fam + '/profiles/' + $pid + '/d').exists() && !root.child('fam/' + $fam + '/mem/' + $pid).exists()) || (root.child('fam/' + $fam + '/profiles/' + $pid + '/d').exists() && root.child('fam/' + $fam + '/profiles/' + $pid + '/d').val().contains(newData.val()) && (newData.val().matches(/^\"sk\":\"[a-z0-9]{24}\"$/) || (newData.val().matches(/^\"created\":[0-9]{13}$/) && !root.child('fam/' + $fam + '/profiles/' + $pid + '/d').val().contains('\"sk\":\"')))))"
+            }
+          }
+        },
         "profiles": {
           "$pid": {
-            ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && $pid.matches(/^[a-z0-9]{6,24}$/)",
+            ".read": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && (root.child('fam/' + $fam + '/mem/' + $pid + '/' + auth.uid).exists() || root.child('users/' + auth.uid + '/pid').val() === $pid)",
+            ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && (root.child('fam/' + $fam + '/mem/' + $pid + '/' + auth.uid).exists() || root.child('users/' + auth.uid + '/pid').val() === $pid) && $pid.matches(/^[a-z0-9]{6,24}$/)",
             ".validate": "newData.hasChildren(['d', 'upd']) && newData.child('d').isString() && newData.child('d').val().length < 400000 && newData.child('upd').isNumber()"
           }
         },
         "games": {
           "$pid": {
-            ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && !newData.exists()",
+            ".read": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && (root.child('fam/' + $fam + '/mem/' + $pid + '/' + auth.uid).exists() || root.child('users/' + auth.uid + '/pid').val() === $pid)",
+            ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && (root.child('fam/' + $fam + '/mem/' + $pid + '/' + auth.uid).exists() || root.child('users/' + auth.uid + '/pid').val() === $pid) && !newData.exists()",
             "$k": {
-              ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && !data.exists()",
+              ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && (root.child('fam/' + $fam + '/mem/' + $pid + '/' + auth.uid).exists() || root.child('users/' + auth.uid + '/pid').val() === $pid) && !data.exists()",
               ".validate": "newData.hasChildren(['t', 'mode', 'res']) && newData.child('t').isNumber()",
               "mv": {
                 ".validate": "newData.isString() && newData.val().length < 2000"
@@ -24,8 +33,9 @@
           }
         },
         "card": {
+          ".read": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/)",
           "$pid": {
-            ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/)",
+            ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && (root.child('fam/' + $fam + '/mem/' + $pid + '/' + auth.uid).exists() || root.child('users/' + auth.uid + '/pid').val() === $pid)",
             ".validate": "newData.hasChildren(['name', 'ts']) && newData.child('name').isString() && newData.child('name').val().length <= 16",
             "photo": {
               ".validate": "newData.isString() && newData.val().length < 120000"
@@ -33,21 +43,24 @@
           }
         },
         "on": {
+          ".read": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/)",
           "$pid": {
-            ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/)",
+            ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && (root.child('fam/' + $fam + '/mem/' + $pid + '/' + auth.uid).exists() || root.child('users/' + auth.uid + '/pid').val() === $pid)",
             ".validate": "newData.hasChildren(['s', 'ts'])"
           }
         },
         "in": {
           "$pid": {
+            ".read": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && (root.child('fam/' + $fam + '/mem/' + $pid + '/' + auth.uid).exists() || root.child('users/' + auth.uid + '/pid').val() === $pid)",
             "$k": {
-              ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/)",
+              ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && ((!data.exists() && newData.exists()) || (!newData.exists() && (root.child('fam/' + $fam + '/mem/' + $pid + '/' + auth.uid).exists() || root.child('users/' + auth.uid + '/pid').val() === $pid)))",
               ".validate": "newData.hasChildren(['t', 'ts'])"
             }
           }
         },
         "g": {
           "$gid": {
+            ".read": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/)",
             ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && !newData.exists()",
             "$k": {
               ".write": "auth != null && $fam.matches(/^[a-z0-9-]{6,24}$/) && !data.exists()",
@@ -61,7 +74,7 @@
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
         ".write": "auth != null && auth.uid === $uid",
-        ".validate": "newData.hasChildren(['id', 'fam', 'pid']) && newData.child('id').isString() && newData.child('id').val().length <= 12 && newData.child('fam').isString() && newData.child('fam').val().matches(/^[a-z0-9-]{6,24}$/)"
+        ".validate": "newData.hasChildren(['id', 'fam', 'pid']) && newData.child('id').isString() && newData.child('id').val().length <= 12 && newData.child('fam').isString() && newData.child('fam').val().matches(/^[a-z0-9-]{6,24}$/) && newData.child('pid').isString() && (newData.child('pid').val() === data.child('pid').val() || root.child('fam/' + newData.child('fam').val() + '/mem/' + newData.child('pid').val() + '/' + auth.uid).exists())"
       }
     }
   }
