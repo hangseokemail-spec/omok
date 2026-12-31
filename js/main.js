@@ -611,7 +611,7 @@ SCREENS.game = () => {
   if (ctx.mode === 'online') setupOnlineGame();
   refreshHud();
   // 시작 연출. 끝나기 전에는 돌이 놓이지 않는다
-  sound.play(info?.boss ? 'boss' : 'start');
+  if (info?.boss) sound.play('boss'); else sound.start();
   let lead = 900;
   if (info?.boss) { bossIn(info); lead = 1500; }
   else banner(ctx.mode === 'ai' ? `${foeFace(info.foe)} ${esc(info.foe.name)} 등장!` : `${esc(pl(1).name)} ⚫ vs ⚪ ${esc(pl(2).name)}`);

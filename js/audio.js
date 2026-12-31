@@ -1,9 +1,15 @@
 // 소리: 효과음(Web Audio, 지연 없이) + 배경 음악(반복 재생, 부드러운 전환)
 import { S } from './store.js';
+import { makeSfxBank } from './sfxbank.js';
 
 const SFX = ['stone1', 'stone2', 'stone3', 'click', 'back', 'open', 'confirm', 'error', 'toggle', 'select', 'tick', 'warn', 'block', 'three', 'four',
   'invite', 'drop', 'pop', 'levelup', 'achieve', 'promote', 'star', 'demote', 'sad', 'start', 'boss', 'win', 'lose'];
 const base = 'assets/audio/';
+// 새 효과음(12/31). 한 줄을 지우면 그 순간은 전 소리로
+export const NEW = makeSfxBank(base + 'sfx/new/', {
+  stone: { f: ['stone-1', 'stone-2', 'stone-3', 'stone-4', 'stone-5'], v: 1.9 }, // 돌 놓기
+  bowl: { f: ['bowl'], v: 1.3 }, // 판을 시작할 때 돌통에서 자르르
+});
 // 곡마다 잰 크기(LUFS). 파일은 그대로 두고 틀 때 가장 조용한 곡(-16.5)에 맞춰 줄인다(12/24 ffmpeg ebur128)
 const LOUD = { beach: -15.7, boss: -16, candy: -16.5, clear_loop: -12.2, dream: -15.3, duel: -15, fail_loop: -11.8, flower: -15.6, game1: -12.5, game2: -11.6, game3: -11.9, magic: -12, map: -15.5, park: -10.7, snowland: -15.7, space: -12, think: -15.9, title: -15.8 };
 export const trackGain = n => 10 ** ((-16.5 - (LOUD[n] ?? -16.5)) / 20);
@@ -21,7 +27,7 @@ class Sound {
       this.gain = this.ctx.createGain(); this.gain.connect(this.ctx.destination);
       this.setVolumes();
       if (this.ctx.state === 'suspended') this.ctx.resume();
-      this.loading = Promise.all(SFX.map(n => this.load(n)));
+      this.loading = Promise.all([NEW.load(this.ctx), ...SFX.map(n => this.load(n))]);
     } catch (e) { console.warn('audio', e); }
     if (this.pendingBgm) { const b = this.pendingBgm; this.pendingBgm = null; this.bgm(b, true); }
   }
@@ -57,10 +63,13 @@ class Sound {
   stone(kind = 'stone', mine = true) {
     const rate = (mine ? 1.04 : 0.92) * (0.98 + Math.random() * 0.04);
     this._st = ((this._st || 0) + 1 + (Math.random() * 2 | 0)) % 3; // 셋을 돌려 가며 같은 소리가 잇달아 나지 않게
-    if (kind === 'stone') this.play('stone' + (1 + this._st), { rate });
-    else { this.play(kind, { rate }); this.play('stone' + (1 + this._st), { rate, vol: 0.45 }); }
+    const wood = vol => { if (this.ctx && S.settings.sfx > 0 && !NEW.play(this.ctx, this.gain, 'stone', { rate, vol })) this.play('stone' + (1 + this._st), { rate, vol }); };
+    if (kind === 'stone') wood(1);
+    else { this.play(kind, { rate }); wood(0.45); }
     this.tone(150 * rate, 0.07, 0.16, 'sine', 90); // 빈 나무판의 '통'
   }
+  // 판을 시작할 때: 여는 소리에 돌통 소리를 겹친다
+  start() { this.play('start'); if (this.ctx && S.settings.sfx > 0) NEW.play(this.ctx, this.gain, 'bowl', { at: 0.12 }); }
   // 코드로 만든 짧은 음(줄이 자라는 도미솔, 이긴 다섯 돌)
   tone(f, dur = 0.09, vol = 0.2, type = 'triangle', to = 0, delay = 0) {
     if (!this.ctx || S.settings.sfx <= 0 || this.ctx.state !== 'running') return;

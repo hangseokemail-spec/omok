@@ -1,7 +1,12 @@
 // 버전 정보 — 업데이트할 때마다 여기와 sw.js의 VERSION을 함께 올린다.
-export const VERSION = '1.13.0';
+export const VERSION = '1.13.3';
 export const BUILD_DATE = '2026-12-31';
 export const CHANGELOG = [
+  {
+    v: '1.13.3', date: '2026-12-31', items: [
+      '돌 놓는 소리가 다섯 가지로 새로워졌어요. 판을 시작할 때는 돌통 소리도 나요',
+    ],
+  },
   {
     v: '1.13.0', date: '2026-12-31', items: [
       '판 크기를 13×13, 15×15, 19×19에서 고를 수 있어요. 모험, 둘이 하기, 온라인 대전 모두 돼요',
