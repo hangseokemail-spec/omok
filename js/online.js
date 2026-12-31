@@ -6,6 +6,7 @@
 //   g/<gid>/…   한 판의 수와 이모티콘
 import { cloudReady, famRef, joinProfile } from './cloud.js';
 import { isPhoto } from './photo.js';
+import { SIZE0, sizeOf } from './engine/core.js';
 
 const rid = (n = 10) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
 const STALE = 180000;
@@ -102,7 +103,7 @@ class Online {
     try { this.L.push(this.R(path), obj).catch(e => console.warn('보내기 실패', e)); } catch (e) { console.warn('보내기 실패', e); }
   }
 
-  snapshot() { const p = this.me; return { pid: p.pid, name: p.name, avatar: p.avatar, level: p.level, r: p.rating.r, step: p.rating.step, title: p.equip.title || '', v: 2 }; }
+  snapshot() { const p = this.me; return { pid: p.pid, name: p.name, avatar: p.avatar, level: p.level, r: p.rating.r, step: p.rating.step, title: p.equip.title || '', v: 3 }; }
   publishProfile(p) {
     if (p) this.me = p;
     if (!this.me || !this.ready()) return;
@@ -122,8 +123,9 @@ class Online {
   }
 
   // ---- 신청
-  invite(toPid, mode, speed) {
-    const inv = { t: 'inv', id: rid(), from: this.snapshot(), mode, speed: speed || 30, ts: this.stamp(), to: toPid };
+  // size(판 크기)는 v 3부터 안다. 옛 판을 켜 둔 상대와는 15줄로만 둔다
+  invite(toPid, mode, speed, size) {
+    const inv = { t: 'inv', id: rid(), from: this.snapshot(), mode, speed: speed || 30, size: sizeOf(size), ts: this.stamp(), to: toPid };
     this.outgoing = inv;
     this.push('in/' + toPid, inv);
     return inv;
@@ -164,7 +166,7 @@ class Online {
     else blackPid = Math.random() < 0.5 ? me.pid : o.pid;
     const scenes = this.me.favScenes?.length ? this.me.favScenes : this.me.unlocked.scene;
     const start = { t: rematchOf ? 'restart' : 'start', id: inv.id, gid: rid(), prev: rematchOf?.gid || null, black: blackPid, white: blackPid === me.pid ? o.pid : me.pid,
-      mode: inv.mode, speed: inv.speed || 30, scene: scenes[(Math.random() * scenes.length) | 0], players: { [me.pid]: me, [o.pid]: o }, to: o.pid, rematch: !!rematchOf, ts: this.stamp() };
+      mode: inv.mode, speed: inv.speed || 30, size: knowsSize(o) ? sizeOf(inv.size) : SIZE0, scene: scenes[(Math.random() * scenes.length) | 0], players: { [me.pid]: me, [o.pid]: o }, to: o.pid, rematch: !!rematchOf, ts: this.stamp() };
     this.push('in/' + o.pid, start);
     // 이전 판 기록 정리(새 판을 여는 쪽이 지운다)
     if (rematchOf && this.ready()) this.L.remove(this.R('g/' + rematchOf.gid)).catch(() => {});
@@ -214,7 +216,7 @@ class Online {
     if (!(this.wantRematch && this.oppRematch && this.game)) return;
     this.wantRematch = this.oppRematch = false;
     // 아이디가 작은 쪽이 새 판을 연다
-    if (this.me.pid < this.game.oppPid) this.hostStart({ id: rid(), mode: this.game.mode, speed: this.game.speed }, this.game.players[this.game.oppPid], this.game);
+    if (this.me.pid < this.game.oppPid) this.hostStart({ id: rid(), mode: this.game.mode, speed: this.game.speed, size: this.game.size }, this.game.players[this.game.oppPid], this.game);
   }
   leaveGame(sendBye = true) {
     if (!this.game) return;
@@ -228,6 +230,7 @@ class Online {
     this.setStatus('idle');
   }
 }
+export const knowsSize = m => +m?.v >= 3;
 // 서버에 남은 메시지로 '연결 끊김' 판정: 먼저 적은 쪽 하나만 이긴다
 export function judgeAbsent(list, me) {
   const dc = list.filter(m => m.t === 'dc').sort((a, b) => (a.ts - b.ts) || (a.k < b.k ? -1 : 1));

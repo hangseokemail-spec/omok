@@ -1,7 +1,7 @@
 // 보스 규칙·마법 오목·무르기 기록·난이도 값: node tests/rules.test.mjs
-import { judgeAbsent } from '../js/online.js';
+import { judgeAbsent, knowsSize } from '../js/online.js';
 import assert from 'node:assert/strict';
-import { createBoard, play, undo, winLineAt, isForbidden, boardState, boardFromState, emptyCount, rng32, BLACK, WHITE, EMPTY } from '../js/engine/core.js';
+import { SIZES, sizeOf, createBoard, play, undo, winLineAt, isForbidden, boardState, boardFromState, emptyCount, rng32, BLACK, WHITE, EMPTY } from '../js/engine/core.js';
 import { chooseMove, hint } from '../js/engine/ai.js';
 import { paramsForStage, anchorPos, stagePos } from '../js/engine/levels.js';
 import { makeRule, advance, replayRule, resolve, bansOf, viewOf, slideInto, STAGE_RULE } from '../js/engine/rules.js';
@@ -178,6 +178,18 @@ await t('옛 저장 기록: 별·보스·업적·점수·장식이 그대로이�
   for (const [n, v] of Object.entries(keep.stages)) assert.deepEqual(p.stages[n], v);
   for (const k of ['rating', 'stats', 'equip', 'unlocked']) for (const [q, v] of Object.entries(keep[k])) assert.deepEqual(p[k][q], v);
   assert.equal(p.stages[15].skipped, true); assert.equal(p.stages[15].stars, 0); assert.equal(p.stages[21], undefined); assert.equal(S.settings.bgm, 0.2);
+});
+await t('판 크기: 13·15·19만 받고 모르는 값은 15, 모든 단계가 세 크기에서 준비된다', async () => {
+  const { stageSetup } = await import('../js/data.js');
+  assert.deepEqual([13, 15, 19, '19', 11, 9, 0, 1000, null, undefined, 'x'].map(sizeOf), [13, 15, 19, 19, 15, 15, 15, 15, 15, 15, 15]);
+  assert.deepEqual([{ v: 3 }, { v: 2 }, {}, null].map(knowsSize), [true, false, false, false]);
+  assert.equal(stageInfo(1).size, 15);
+  for (const n of SIZES) for (let st = 1; st <= 100; st++) {
+    const info = stageInfo(st, n), { rocks, pre } = stageSetup(info, rng32(st * 7919 + 13));
+    assert.equal(info.size, n);
+    for (const [x, y] of [...rocks, ...pre]) assert.ok(x >= 0 && y >= 0 && x < n && y < n);
+    if (info.rule) assert.ok(replayRule(info.rule, st, n, rocks, pre, createBoard, play));
+  }
 });
 console.log(`\n규칙·마법 ${pass}개 통과`);
 process.exit(0);
