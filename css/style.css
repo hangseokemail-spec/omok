@@ -785,3 +785,15 @@ label.check { min-height: 44px; display: flex; align-items: center; }
   .lesson-guide { font-size: 40px; } .lesson-top h2 { font-size: 21px; } .lesson-text { font-size: 16px; line-height: 1.5; margin: 0; align-self: center; } .lesson > .row { margin: 0; }
 }
 .toast.ach { display: block; opacity: 1; border-radius: 16px; padding: 8px 16px; } .toast.ach .ach-i { filter: none; font-size: 26px; }
+/* v1.13.0 디자인팀: 세로 보스 단계 창에서도 「시작!」이 밀지 않고 보이게 */
+@media (max-width: 520px) and (orientation: portrait) {
+  .modal .stage-head.is-boss { flex-direction: row; text-align: left; gap: 12px; } .modal .stage-head.is-boss .foe-big .avimg { width: 1.5em; height: 1.5em; }
+  .modal .stage-head .st-now { display: inline; color: #b3541e; white-space: nowrap; } .modal:has(.stage-head) .cur-stars { display: none; }
+  .modal .sz-field { display: flex; align-items: center; gap: 10px; white-space: nowrap; } .modal .sz-field .seg { flex: 1; margin: 0; } .modal .sz-field .seg button { min-width: 0; }
+  .modal:has(.stage-head) > .row:last-child { position: sticky; bottom: -18px; margin-bottom: -18px; padding: 8px 0 18px; background: #fffcf6; z-index: 1; }
+}
+@media (max-height: 374px) and (orientation: landscape) { .modal .sz-field { margin: 3px 0; } .modal .stage-rules { margin: 4px 0; } }
+@media (max-width: 520px) and (max-height: 700px) and (orientation: portrait) {
+  .modal .rc-row svg { max-width: 66px; } .modal .rulecard { margin: 4px 0; padding: 4px 8px 6px; } .modal .rulecard h3 { margin: 0 0 2px; } .modal .rc-row figcaption { font-size: 14px; line-height: 1.25; }
+  .modal .stage-head.is-boss .foe-big { font-size: 46px; } .modal .stage-rules { margin: 6px 0; padding: 4px 12px; line-height: 1.45; } .modal .sz-field { margin: 6px 0; }
+}

@@ -577,7 +577,7 @@ SCREENS.game = () => {
   view.setSkins(p.equip.stone, p.equip.board);
   view.canAim = () => g.canHumanMove();
   view.onAim = on => { $('#put').hidden = !on; $('#tip').style.visibility = on ? 'hidden' : ''; if (on) layoutSides(ctx); };
-  $('#put').onclick = () => view.putAimed();
+  $('#put').onclick = () => { view.putAimed(); const c = $('.controls'); c.style.pointerEvents = 'none'; setTimeout(() => { c.style.pointerEvents = ''; }, 500); }; // 단추가 사라진 자리의 무르기·포기가 이어 눌리지 않게
   view.rule = g.ruleState; view.spells = g.spells;
   view.setBoard(g.b);
   const placeSides = () => layoutSides(ctx);
@@ -623,6 +623,9 @@ SCREENS.game = () => {
 // ---------------- 판 둘레: 상대 얼굴과 느리의 한마디. 판과 이름을 가리지 않는 빈자리에 놓는다
 function layoutSides(ctx) {
   const box = $('#game'), foe = $('#foe'), tp = $('#tip'); if (!box || !view) return;
+  // 칸이 작은 휴대폰 세로: 판을 조금 올려 '여기에 두기' 자리를 판 아래에 비워 둔다
+  { const ar = $('.board-area'); ar.style.paddingBottom = ''; const r = ar.getBoundingClientRect(), v = view.cv.getBoundingClientRect(), gap = r.height - v.height;
+    if (view.tiny() && getComputedStyle(box).display !== 'grid' && v.left < 190 && gap / 2 < 58 && gap >= 62) ar.style.paddingBottom = 2 * (60 - gap / 2) + 'px'; }
   const o = box.getBoundingClientRect(), b = view.cv.getBoundingClientRect(), area = $('.board-area').getBoundingClientRect();
   const up = b.top - area.top, down = area.bottom - b.bottom, side = b.left;
   const put = (el, x, y, w) => { el.style.left = x - o.left + 'px'; el.style.top = y - o.top + 'px'; el.style.width = w + 'px'; };

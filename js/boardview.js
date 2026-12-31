@@ -13,7 +13,7 @@ const DROP = [[0, 1.2], [0.45, 0.94], [0.75, 1.04], [1, 1]];
 // 넷을 막는 돌: 높은 데서 내려꽂혀(95ms) 눌렸다 펴진다
 const SLAM = [[0, 2.3], [0.34, 0.86], [0.6, 1.08], [1, 1]];
 const along = (keys, k) => { for (let i = 1; i < keys.length; i++) if (k <= keys[i][0]) { const [t0, a] = keys[i - 1], [t1, b] = keys[i]; return a + (b - a) * (k - t0) / (t1 - t0); } return keys[keys.length - 1][1]; };
-const HOLD_MS = 180, LOUPE = 108, LOUPE_UP = 72, TINY = 24, HOLD_TINY = 450; // 180ms 누르고 있으면 손가락 위에 3×3칸 돋보기
+const HOLD_MS = 180, LOUPE = 108, LOUPE_UP = 72, TINY = 24; // 180ms 누르고 있으면 손가락 위에 3×3칸 돋보기
 
 export class BoardView {
   constructor(wrap, { onCell, colorToMove }) {
@@ -85,7 +85,7 @@ export class BoardView {
     const old = this.ghost && !this.ghost.hover ? [this.ghost.x, this.ghost.y] : null;
     this.press = { id: e.pointerId, cell: c, old, held: false, x: e.clientX, y: e.clientY };
     try { this.cv.setPointerCapture(e.pointerId); } catch (_) {}
-    if (e.pointerType !== 'mouse') this.press.t = setTimeout(() => { if (this.press) { this.press.held = true; this.showLoupe(); } }, this.tiny() ? HOLD_TINY : HOLD_MS);
+    if (e.pointerType !== 'mouse') this.press.t = setTimeout(() => { if (this.press) { this.press.held = true; this.showLoupe(); } }, HOLD_MS);
     this.aim(c);
     if (e.pointerType !== 'mouse' && this.tiny()) this.showLoupe();
   }
@@ -102,8 +102,8 @@ export class BoardView {
     const p = this.press; if (!p || e.pointerId !== p.id) return;
     const c = p.cell; this.endPress();
     if (this.locked || !this.empty(c)) { this.ghost = null; this.draw(); return; }
-    // 칸이 작은 판에서 톡 누르기는 한 번 더 눌러 확인한다. 돋보기로 겨눈 것은 바로 놓는다
-    if (!p.held && this.tapDouble() && !(p.old && p.old[0] === c[0] && p.old[1] === c[1])) { this.draw(); return; }
+    // 칸이 작은 판에서 톡 누르기는 한 번 더 눌러 확인한다. 돋보기로 겨눈 것은 바로 놓는다(칸이 아주 작으면 오래 눌러도 겨누기만)
+    if ((!p.held || this.tiny()) && this.tapDouble() && !(p.old && p.old[0] === c[0] && p.old[1] === c[1])) { this.draw(); return; }
     this.ghost = null; this.draw();
     this.onCell(c[0], c[1]);
   }
