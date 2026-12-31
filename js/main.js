@@ -13,6 +13,7 @@ import { BoardView } from './boardview.js';
 import { bossScenes, thawed } from './boardfx.js';
 import { askAI } from './aiclient.js';
 import { sound } from './audio.js';
+import './musicbtn.js';
 import { initScene, setScene, setSad, currentScene } from './scenes.js';
 import { initFx, burst, shower, shake, stamp, floatText, calm } from './fx.js';
 import { online, knowsSize } from './online.js';
@@ -104,6 +105,10 @@ function boot() {
   if (['f', 'family', 'room'].some(k => q.has(k))) { ['f', 'family', 'room'].forEach(k => q.delete(k)); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); }
   const unlockAudio = () => { sound.unlock(); window.removeEventListener('pointerdown', unlockAudio, true); };
   window.addEventListener('pointerdown', unlockAudio, true);
+  // 음악 단추: 끄면 음악만 0으로, 켜면 끄기 전 크기로 되돌린다(설정의 막대와 같은 값)
+  MusicBtn.init({ on: () => S.settings.bgm > 0, live: () => sound.live(), set(v) {
+    const st = S.settings; if (!v) st.bgmOn = st.bgm; st.bgm = v ? st.bgmOn || 0.45 : 0;
+    save(); sound.unlock(); if (sound.ctx?.state === 'suspended') sound.ctx.resume(); sound.setVolumes(); if ($('#s-bgm')) $('#s-bgm').value = st.bgm; } });
   document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('[data-v]') && !e.target.closest('.nosnd')) sound.play('click', { vol: 0.7 }); }, true);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (S.seenVersion && S.seenVersion !== VERSION) setTimeout(() => toast(`✨ 새 버전 v${VERSION}으로 업데이트됐어요! <u>무엇이 바뀌었는지 보기</u>`, 6000, 'clickable'), 1200);
@@ -360,7 +365,7 @@ SCREENS.home = () => {
     </div>
     <div class="hb-side">
       <h1>오목 별빛<br>대모험</h1>
-      <div class="hb-who"><b>${esc(p.name)}</b><span>레벨 ${p.level}, ${tierOf(p.rating.step).label.replace(/^[^가-힣]+/, '').replace(/\s*★/, '')} 등급</span>${xpBar(p)}
+      <div class="hb-who"><b>${esc(p.name)}</b><span>레벨 ${p.level}, ${tierOf(p.rating.step).label.replace(/^[^가-힣]+/, '').replace(/\s*★/, '')} 등급</span>${MusicBtn.html('nosnd')}${xpBar(p)}
         ${p.autoName ? `<div class="hb-link"><button id="nmopen">이름 정하기</button><button id="haveid">아이디가 있어요</button></div><div class="hb-name" hidden><input id="nm2" maxlength="8" placeholder="진짜 이름이나 별명" autocomplete="off"><button id="nm2ok">정하기</button></div>` : !p.account ? `<div class="hb-link"><button id="mkid">아이디 만들고 어디서나 이어 하기</button></div>` : ''}</div>
       <button class="hb-go" id="go1"><span>${foeFace(ni.foe)}</span><b>${next}단계 시작</b><small>상대는 ${esc(ni.foe.name)}</small></button>
       ${p.boxes > 0 ? `<button class="hb-box" id="box">선택 상자 ${p.boxes}개 열기</button>` : ''}
@@ -428,7 +433,7 @@ SCREENS.map = () => {
   let stars = 0; for (let k = 1; k <= 10; k++) stars += p.stages[(w.n - 1) * 10 + k]?.stars || 0;
   setScene(w.scene, { calm: true });
   app.innerHTML = `<div class="map">
-    <div class="topbar"><button class="btn-icon" id="back">◀</button><h2>${w.emoji} ${w.name}</h2><span class="pill">⭐ ${stars}/30</span></div>
+    <div class="topbar"><button class="btn-icon" id="back">◀</button><h2>${w.emoji} ${w.name}</h2><span class="pill">⭐ ${stars}/30</span>${MusicBtn.html('mini nosnd')}</div>
     <div class="world-tabs">${WORLDS.map(x => `<button class="wtab ${x.n === w.n ? 'on' : ''} ${worldOpen(x.n) ? '' : 'locked'}" data-w="${x.n}">${worldOpen(x.n) ? x.emoji : '🔒'}<small>${x.n}</small></button>`).join('')}</div>
     <div class="world-info glass"><button class="btn small lesson-btn" id="lesson">📖 오목 교실</button> 배울 기술: <b>${w.skill}</b>${(p.bosses || []).includes(w.n) ? ` · 보스 친구 ${foeFace(stageInfo(w.n * 10).foe)}` : ''}</div>
     ${worldOpen(w.n) ? `<div class="path">${Array.from({ length: 10 }, (_, i) => {
@@ -558,7 +563,7 @@ SCREENS.game = () => {
   const label = ctx.mode === 'ai' ? `${info.n}단계 ${info.typeIcon} ${info.typeName}` : ctx.mode === 'local' ? ctx.cfg.magic ? '✨ 마법 오목' : `👫 둘이 하기${ctx.cfg.ranked ? ' · 🏅 랭크전' : ''}` : `🌐 ${ctx.og.mode === 'rank' ? '🏅 랭크전' : '🕊️ 친선전'}`;
   const sub = ctx.mode === 'ai' ? `${info.rule ? `<b class="rule-chip">${ruleTitle(info.rule)}</b> ` : ''}미션<span class="mis-t">: ${esc(info.missionText)}</span> <span id="mis"></span>` : ctx.cfg?.magic ? '마법을 쓴 차례에는 다섯을 못 만들어요' : `무대: ${sc.name}`;
   app.innerHTML = `<div class="game" id="game">
-    <div class="hud"><button class="btn-icon" id="exit">◀</button><div class="hud-mid"><b>${label}</b><small>${sub}</small></div><button class="btn-icon nosnd" id="mute">${S.settings.bgm > 0 ? '🎵' : '🔇'}</button></div>
+    <div class="hud"><button class="btn-icon" id="exit">◀</button><div class="hud-mid"><b>${label}</b><small>${sub}</small></div>${MusicBtn.html('mini nosnd', 'id="mute"')}</div>
     <div class="players">${[1, 2].map(c => `<div class="pl" data-c="${c}"><span class="av">${plFace(pl(c))}</span><span class="nm">${esc(pl(c).name)}</span>
       <span class="sdot ${c === 1 ? 'black' : 'white'}"></span><span class="timer"></span><div class="bubble"></div></div>`).join('<div class="vs">VS</div>')}</div>
     <div class="turn-msg" id="turnmsg"></div>
@@ -585,7 +590,6 @@ SCREENS.game = () => {
   cleanups.push(() => sideRO.disconnect());
   cleanups.push(() => { view.destroy(); playMs += Date.now() - playT0; });
   $('#exit').onclick = exitGame;
-  $('#mute').onclick = () => { S.settings.bgm = S.settings.bgm > 0 ? 0 : 0.45; save(); sound.setVolumes(); $('#mute').textContent = S.settings.bgm > 0 ? '🎵' : '🔇'; };
   if ($('#undo')) $('#undo').onclick = () => { endSpell(); if (g.undo()) { view.calmDown(); $$('.float-text').forEach(e => e.remove()); warnAt = -1; view.setHL({}); view.draw(); refreshWarn(); } };
   if ($('#spells')) $('#spells').onclick = e => { const b = e.target.closest('[data-sp]'); if (b) startSpell(b.dataset.sp); };
   spellNow = null;
@@ -1285,7 +1289,7 @@ SCREENS.local = () => {
   let size = mySize(p), bp = p.pid, wp = list.find(x => x.pid !== p.pid)?.pid || 'guest', ranked = false, speed = 0, magic = false;
   const opt = (sel) => list.map(x => `<option value="${x.pid}" ${x.pid === sel ? 'selected' : ''}>${esc(x.avatar)} ${esc(x.name)}</option>`).join('') + `<option value="guest" ${sel === 'guest' ? 'selected' : ''}>🙂 손님</option>`;
   app.innerHTML = `<div class="panel">
-    <div class="topbar"><button class="btn-icon" id="back">◀</button><h2>👫 둘이 하기</h2><span></span></div>
+    <div class="topbar"><button class="btn-icon" id="back">◀</button><h2>👫 둘이 하기</h2>${MusicBtn.html('mini nosnd')}</div>
     <label class="field">⚫ 흑 (먼저 둬요)<select id="bp">${opt(bp)}</select></label>
     <label class="field">⚪ 백<select id="wp">${opt(wp)}</select></label>
     <div class="field">놀이<div class="seg" id="gm"><button class="on" data-g="plain">오목</button><button data-g="magic">✨ 마법 오목</button></div></div>
@@ -1336,7 +1340,7 @@ SCREENS.lobby = () => {
     render.last = lobHtml; $('#lob').innerHTML = lobHtml;
     const ni = $('#noinv'); if (ni) ni.onchange = () => { S.settings.noInvites = !ni.checked; save(); online.setStatus(S.settings.noInvites ? 'busy' : 'idle'); };
   };
-  app.innerHTML = `<div class="panel lobby"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>🌐 온라인 대전실</h2><button class="btn-icon" id="share" title="링크 공유">🔗</button></div>
+  app.innerHTML = `<div class="panel lobby"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>🌐 온라인 대전실</h2><button class="btn-icon" id="share" title="링크 공유">🔗</button>${MusicBtn.html('mini nosnd')}</div>
     <div id="lob"></div>
     <p class="hint-text">온라인 대전은 구글 파이어베이스로 연결돼요. 이 링크로 들어온 사람끼리 서로 보이고 대전할 수 있어요.</p></div>`;
   $('#back').onclick = () => go('home');
@@ -1515,7 +1519,7 @@ function emoteShow(c, k) {
 SCREENS.achievements = () => {
   const p = P(); homeScene();
   const n = Object.keys(p.achievements).length;
-  app.innerHTML = `<div class="panel"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>🏆 업적 ${n}/${ACHIEVEMENTS.length}</h2><span></span></div>
+  app.innerHTML = `<div class="panel"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>🏆 업적 ${n}/${ACHIEVEMENTS.length}</h2>${MusicBtn.html('mini nosnd')}</div>
     <div class="ach-grid">${ACHIEVEMENTS.map(a => { const got = p.achievements[a.id]; const hidden = a.h && !got;
       return `<div class="ach ${got ? 'got' : ''}"><span class="ach-i">${hidden ? '❓' : a.i}</span><b>${hidden ? '숨은 업적' : esc(a.n)}</b><small>${hidden ? '조건은 비밀!' : esc(a.d)}</small>${a.r && !hidden ? `<em>🎁 ${esc(rewardLabel(a.r[0], a.r[1]))}</em>` : ''}${got ? `<i>${new Date(got).toLocaleDateString('ko-KR')}</i>` : ''}</div>`; }).join('')}</div></div>`;
   $('#back').onclick = () => go('home');
@@ -1546,7 +1550,7 @@ SCREENS.custom = () => {
   }
   if (cusTab === 'scene') items = `<p class="hint-text full">좋아하는 무대를 3개까지 고르면 그 무대들만 나와요. 안 고르면 열린 무대 중에서 골고루 나와요.</p>` + SCENES.map(s => { const ok = has(p, 'scene', s.id); const fav = p.favScenes.includes(s.id);
     return `<button class="cus cus-stage ${fav ? 'on' : ''} ${ok ? '' : 'locked'}" data-k="scene" data-v="${s.id}"><span class="cus-scene" style="background:${s.sky}">${s.deco[0]?.[0] || ''}</span><b>${esc(s.name)}</b>${ok ? (fav ? '<small>❤️ 좋아요</small>' : '') : `<small>🔒 ${esc(lvOf('scene', s.id))}</small>`}</button>`; }).join('');
-  app.innerHTML = `<div class="panel"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>🎨 꾸미기</h2><span></span></div>
+  app.innerHTML = `<div class="panel"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>🎨 꾸미기</h2>${MusicBtn.html('mini nosnd')}</div>
     <div class="tabs">${tabs.map(([k, t]) => `<button class="${k === cusTab ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
     <div class="cus-grid">${items}</div></div>`;
   $('#back').onclick = () => go('home');
@@ -1590,7 +1594,7 @@ SCREENS.records = async (pid) => {
   const rate = games ? Math.round(wins / games * 100) : 0;
   let stars = 0, top = 0; for (const [n, v] of Object.entries(p.stages || {})) { stars += v.stars || 0; if (v.stars > 0 || v.wins) top = Math.max(top, +n); }
   const achN = Object.keys(p.achievements || {}).length;
-  app.innerHTML = `<div class="panel records"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>📊 기록 보기</h2><span></span></div>
+  app.innerHTML = `<div class="panel records"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>📊 기록 보기</h2>${MusicBtn.html('mini nosnd')}</div>
     <div class="who-tabs">${[...people.values()].map(x => `<button class="${x.pid === pid ? 'on' : ''}" data-who="${esc(x.pid)}"><span class="wt-av">${faceOf(x)}</span>${esc(x.name)}${x.remote ? ' ☁️' : ''}</button>`).join('')}</div>
     <div class="rec-sum glass">
       <div class="rs-head"><span class="av-big">${faceOf(who)}</span><div><b>${esc(p.name)}</b> ${titleBadge(migrateView(p))}<div>${tierBadge(rt.step || 0, rt.r || 1000)}</div></div></div>
@@ -1639,7 +1643,7 @@ const migrateView = p => ({ level: p.level || 1, equip: p.equip || {} });
 // ---------------- 설정
 SCREENS.settings = () => {
   const p = P(), st = S.settings; homeScene();
-  app.innerHTML = `<div class="panel"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>⚙️ 설정</h2><span></span></div>
+  app.innerHTML = `<div class="panel"><div class="topbar"><button class="btn-icon" id="back">◀</button><h2>⚙️ 설정</h2>${MusicBtn.html('mini nosnd')}</div>
     <label class="field">🎵 배경 음악 <input type="range" min="0" max="1" step="0.05" id="s-bgm" value="${st.bgm}"></label>
     <label class="field">🔔 효과음 <input type="range" min="0" max="1" step="0.05" id="s-sfx" value="${st.sfx}"></label>
     <div class="field">돌 놓기<div class="seg" id="s-tap">${[['auto', '자동'], ['single', '한 번 탭'], ['double', '두 번 탭(실수 방지)']].map(([v, t]) => `<button class="${st.tapMode === v ? 'on' : ''}" data-v2="${v}">${t}</button>`).join('')}</div></div>

@@ -123,6 +123,8 @@ class Sound {
     this.ducked = on;
     if (this.el) this.fade(this.el, this.level(), on ? 60 : 500);
   }
+  // 음악 단추가 보는 값: 지금 정말 음악이 나는가
+  live() { return !!this.el && !this.el.paused && (!this.el._g || this.ctx?.state === 'running'); }
   // 짧은 효과음 동안 배경 음악을 줄였다가 다시
   jingle(n, ms = 2500) { this.duck(true); this.play(n); clearTimeout(this._dt); this._dt = setTimeout(() => this.duck(false), ms); }
 }

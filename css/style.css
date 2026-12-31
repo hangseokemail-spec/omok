@@ -797,3 +797,10 @@ label.check { min-height: 44px; display: flex; align-items: center; }
   .modal .rc-row svg { max-width: 66px; } .modal .rulecard { margin: 4px 0; padding: 4px 8px 6px; } .modal .rulecard h3 { margin: 0 0 2px; } .modal .rc-row figcaption { font-size: 14px; line-height: 1.25; }
   .modal .stage-head.is-boss .foe-big { font-size: 46px; } .modal .stage-rules { margin: 6px 0; padding: 4px 12px; line-height: 1.45; } .modal .sz-field { margin: 6px 0; }
 }
+
+/* ---------- 음악 단추(js/musicbtn.js) */
+.mb { --mb: #fffaf2; --mbi: var(--line); --mbb: #e4577c; --mb0: #ded6cb; --mb0i: #6a5a4e; --mbw: #ffe39a; --mbwi: var(--line); border: 2px solid var(--line); border-radius: 16px; box-shadow: 0 3px 0 var(--line-soft); flex: none; }
+.mb:active { transform: translateY(2px); box-shadow: none; }
+.hb .mb { background: var(--mb); border: 2px solid var(--line); padding: 0 12px; text-align: center; } .hb .mb[data-s=off] { background: var(--mb0); } .hb .mb[data-s=wait] { background: var(--mbw); }
+.hb-who { grid-template-columns: auto 1fr auto; } .hb-who .mb { align-self: center; }
+@media (max-height: 499px) and (orientation: landscape) { .game #resign { width: calc(100% - 60px); } }
