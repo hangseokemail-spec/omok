@@ -1,26 +1,27 @@
 // 게임 콘텐츠: 월드, 캐릭터, 무대, 꾸미기, 레벨 보상, 등급, 업적
 import { ART } from './art.js';
 import { STAGE_RULE } from './engine/rules.js';
+import { SIZES, sizeOf } from './engine/core.js';
 export const WORLDS = [
-  { n: 1, name: '새싹 숲', emoji: '🌱', scene: 'spring', size: 11, skill: '다섯 개 잇기 · 4 막기', mission: 'diag',
+  { n: 1, name: '새싹 숲', emoji: '🌱', scene: 'spring', skill: '다섯 개 잇기 · 4 막기', mission: 'diag',
     foes: [['🐛', '꼬물이', 'calm'], ['🐞', '무당이', 'calm'], ['🐥', '삐약이', 'balanced']], boss: ['🐿️', '도토리', 'calm'] },
-  { n: 2, name: '반짝 바다', emoji: '🌊', scene: 'beach', size: 15, skill: '열린 3 막기', mission: 'block4',
+  { n: 2, name: '반짝 바다', emoji: '🌊', scene: 'beach', skill: '열린 3 막기', mission: 'block4',
     foes: [['🦀', '집게', 'balanced'], ['🐠', '줄무늬', 'diag'], ['🐬', '돌돌이', 'attack']], boss: ['🐙', '먹물이', 'diag'] },
-  { n: 3, name: '사탕 마을', emoji: '🍭', scene: 'candy', size: 15, skill: '열린 4 만들기', mission: 'open4',
+  { n: 3, name: '사탕 마을', emoji: '🍭', scene: 'candy', skill: '열린 4 만들기', mission: 'open4',
     foes: [['🍬', '캔디', 'balanced'], ['🧁', '컵케', 'defense'], ['🍩', '도넛', 'attack']], boss: ['🧸', '말랑이', 'defense'] },
-  { n: 4, name: '구름 하늘', emoji: '☁️', scene: 'skyisland', size: 15, skill: '열린 3으로 몰아붙이기', mission: 'three2',
+  { n: 4, name: '구름 하늘', emoji: '☁️', scene: 'skyisland', skill: '열린 3으로 몰아붙이기', mission: 'three2',
     foes: [['🐦', '짹짹이', 'balanced'], ['🦋', '나풀이', 'diag'], ['🎈', '풍선이', 'tricky']], boss: ['🦅', '휘리', 'attack'] },
-  { n: 5, name: '정글 신전', emoji: '🌴', scene: 'jungle', size: 15, skill: '4-3 양수겸장', mission: 'double',
+  { n: 5, name: '정글 신전', emoji: '🌴', scene: 'jungle', skill: '4-3 양수겸장', mission: 'double',
     foes: [['🦜', '앵무', 'balanced'], ['🐸', '개굴이', 'tricky'], ['🐍', '스르르', 'attack']], boss: ['🐒', '끼끼', 'tricky'] },
-  { n: 6, name: '화산 섬', emoji: '🌋', scene: 'dragoncave', size: 15, skill: '두 수 앞 계획', mission: 'double',
+  { n: 6, name: '화산 섬', emoji: '🌋', scene: 'dragoncave', skill: '두 수 앞 계획', mission: 'double',
     foes: [['🦎', '도마뱀', 'attack'], ['🐗', '멧돼지', 'attack'], ['🐓', '꼬꼬', 'balanced']], boss: ['🐲', '불뚝이', 'attack'] },
-  { n: 7, name: '바닷속 왕국', emoji: '🐚', scene: 'reef', size: 15, skill: '막으면서 반격하기', mission: 'block4x2',
+  { n: 7, name: '바닷속 왕국', emoji: '🐚', scene: 'reef', skill: '막으면서 반격하기', mission: 'block4x2',
     foes: [['🐡', '복어', 'defense'], ['🦑', '오징어', 'balanced'], ['🦭', '물범', 'tricky']], boss: ['🐋', '뿌우', 'balanced'] },
-  { n: 8, name: '얼음 성', emoji: '❄️', scene: 'icecastle', size: 15, skill: '연속 4 공격 막기', mission: 'block4x2',
+  { n: 8, name: '얼음 성', emoji: '❄️', scene: 'icecastle', skill: '연속 4 공격 막기', mission: 'block4x2',
     foes: [['🐧', '펭이', 'defense'], ['🐻‍❄️', '북극곰', 'wall'], ['🦊', '눈여우', 'tricky']], boss: ['🦁', '서리', 'wall'] },
-  { n: 9, name: '시간의 탑', emoji: '⏳', scene: 'library', size: 15, skill: '연속 4로 이기기', mission: 'double',
+  { n: 9, name: '시간의 탑', emoji: '⏳', scene: 'library', skill: '연속 4로 이기기', mission: 'double',
     foes: [['🐌', '달팽이', 'reader'], ['🤖', '로봇', 'balanced'], ['🐇', '시계토끼', 'tricky']], boss: ['🦉', '부엉', 'reader'] },
-  { n: 10, name: '별빛 우주', emoji: '🌌', scene: 'galaxy', size: 15, skill: '종합 수읽기', mission: 'double',
+  { n: 10, name: '별빛 우주', emoji: '🌌', scene: 'galaxy', skill: '종합 수읽기', mission: 'double',
     foes: [['🌟', '반짝이', 'balanced'], ['👽', '뿅뿅', 'tricky'], ['🌙', '달님', 'defense']], boss: ['🐱', '오대왕', 'perfect'] },
 ];
 
@@ -53,7 +54,7 @@ export const STAGE_TYPES = {
 };
 
 // 단계 정보 만들기
-export function stageInfo(n) {
+export function stageInfo(n, size) {
   const w = WORLDS[Math.ceil(n / 10) - 1], k = n - (w.n - 1) * 10;
   const seq = ['normal', 'normal', 'mission', 'normal', 'setup', 'normal', 'rocks', 'normal', null, 'boss'];
   let type = seq[k - 1];
@@ -68,7 +69,7 @@ export function stageInfo(n) {
   return {
     n, world: w, k, type, typeName: STAGE_TYPES[type].name, typeIcon: STAGE_TYPES[type].icon,
     foe: { emoji: foe[0], name: foe[1], personality: foe[2], img: foeImg || null },
-    size: w.size, mission, missionText: mtext,
+    size: sizeOf(size), mission, missionText: mtext,
     playerColor: type === 'white' ? 2 : 1,
     speed: type === 'speed' ? 15 : 0,
     boss: type === 'boss',
@@ -233,7 +234,7 @@ export const ACHIEVEMENTS = [
   { id: 'stamps10', i: '📅', n: '도장 열 개', d: '서로 다른 10일 동안 플레이', c: p => (p.days || []).length >= 10 },
   { id: 'defender', i: '🧱', n: '수비 대장', d: '한 판에서 상대 3·4를 5번 막기', c: (p, e) => e && e.game && (e.game.blocks4 + e.game.blocks3) >= 5, r: ['stone', 'shield'] },
   { id: 'dirs', i: '🧭', n: '세 방향 척척', d: '가로·세로·대각선으로 각각 이기기', c: p => st(p).hWins && st(p).vWins && st(p).diagWins, r: ['title', '방향 박사'] },
-  { id: 'sizes', i: '📏', n: '판 크기 구경꾼', d: '9·11·13·15줄 판에서 모두 두기', c: p => [9, 11, 13, 15].every(s => st(p).sizes && st(p).sizes[s]), r: ['board', 'notebook'] },
+  { id: 'sizes', i: '📏', n: '판 크기 구경꾼', d: '13·15·19줄 판에서 모두 두기', c: p => SIZES.every(s => st(p).sizes && st(p).sizes[s]), r: ['board', 'notebook'] },
   { id: 'noResign10', i: '💪', n: '끝까지 씩씩', d: '기권 없이 10판 연속 끝까지', c: p => st(p).finishStreak >= 10, r: ['title', '끝까지 대장'] },
   { id: 'replay3', i: '🕵️', n: '복기 탐정', d: '"여기서 다시 두기" 3번', c: p => st(p).replays >= 3, r: ['title', '복기 탐정'] },
   // 레벨
