@@ -6,6 +6,10 @@ export const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
 // 모양 코드 (한 방향 기준)
 export const S = { NONE: 0, ONE: 1, TWO_C: 2, TWO_O: 3, THREE_C: 4, THREE_O: 5, FOUR: 6, OPEN4: 7, FIVE: 8 };
 
+// 고를 수 있는 판 크기. 온라인에서 모르는 값이 오거나 옛 판과 만나면 15줄로 둔다
+export const SIZES = [13, 15, 19], SIZE0 = 15;
+export const sizeOf = v => SIZES.includes(+v) ? +v : SIZE0;
+
 export function createBoard(size, rocks = []) {
   const b = { size, cells: new Int8Array(size * size), near: new Int16Array(size * size), moves: [], hash1: 0, hash2: 0 };
   for (const [x, y] of rocks) b.cells[y * size + x] = ROCK;

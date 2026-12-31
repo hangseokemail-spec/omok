@@ -4,7 +4,7 @@ import { S, P, save, profiles, newProfile, setActive, deleteProfile, touchDay, a
   applyRating, previewDelta, exportProfile, importProfile, rollSeason, today, migrate } from './store.js';
 import { WORLDS, MISSIONS, missionNow, stageInfo, stageSetup, SCENES, sceneById, STONES, BOARDS, EFFECTS, POSES, AVATARS_FREE, AVATARS_MORE, LEVEL_REWARDS,
   levelTitle, xpNeed, tierOf, stepFloor, STEP_POINTS, MAX_STEP, ACHIEVEMENTS, TIER_ANIMALS } from './data.js';
-import { rng32, BLACK, WHITE, createBoard, play, lineStones, blockedFour } from './engine/core.js';
+import { rng32, BLACK, WHITE, createBoard, play, lineStones, blockedFour, SIZES, SIZE0, sizeOf } from './engine/core.js';
 import { inInk } from './engine/rules.js';
 import { SPELLS, canCast, windTargets } from './engine/magic.js';
 import { ruleCard, ruleTitle, spellIcon } from './rulecards.js';
@@ -15,7 +15,7 @@ import { askAI } from './aiclient.js';
 import { sound } from './audio.js';
 import { initScene, setScene, setSad, currentScene } from './scenes.js';
 import { initFx, burst, shower, shake, stamp, floatText, calm } from './fx.js';
-import { online } from './online.js';
+import { online, knowsSize } from './online.js';
 import { ART } from './art.js';
 import { pickPhoto, isPhoto } from './photo.js';
 import { LESSONS, WORLD_TIPS, lessonBoard, cutBoard } from './lessons.js';
@@ -430,7 +430,7 @@ SCREENS.map = () => {
   app.innerHTML = `<div class="map">
     <div class="topbar"><button class="btn-icon" id="back">◀</button><h2>${w.emoji} ${w.name}</h2><span class="pill">⭐ ${stars}/30</span></div>
     <div class="world-tabs">${WORLDS.map(x => `<button class="wtab ${x.n === w.n ? 'on' : ''} ${worldOpen(x.n) ? '' : 'locked'}" data-w="${x.n}">${worldOpen(x.n) ? x.emoji : '🔒'}<small>${x.n}</small></button>`).join('')}</div>
-    <div class="world-info glass"><button class="btn small lesson-btn" id="lesson">📖 오목 교실</button> 배울 기술: <b>${w.skill}</b> · 판 ${w.size}×${w.size}${(p.bosses || []).includes(w.n) ? ` · 보스 친구 ${foeFace(stageInfo(w.n * 10).foe)}` : ''}</div>
+    <div class="world-info glass"><button class="btn small lesson-btn" id="lesson">📖 오목 교실</button> 배울 기술: <b>${w.skill}</b>${(p.bosses || []).includes(w.n) ? ` · 보스 친구 ${foeFace(stageInfo(w.n * 10).foe)}` : ''}</div>
     ${worldOpen(w.n) ? `<div class="path">${Array.from({ length: 10 }, (_, i) => {
       const n = (w.n - 1) * 10 + i + 1, info = stageInfo(n), st = p.stages[n]?.stars || 0, ok = stagePlayable(p, n);
       return `<button class="node ${info.boss ? 'boss' : ''} ${ok ? '' : 'locked'} ${n === nx ? 'next' : ''}" data-n="${n}" style="--i:${i}">
@@ -494,7 +494,7 @@ async function stageModalIn(n, skip) {
   const p = P(), info = stageInfo(n), st = p.stages[n]?.stars || 0, L = limitsFor(n);
   const pers = { calm: '느긋함', diag: '대각선 좋아함', defense: '수비형', attack: '공격형', tricky: '변칙형', wall: '철벽 수비형', reader: '수읽기형', perfect: '완벽형', balanced: '균형형' }[info.foe.personality];
   const helper = (p.stageLoss?.[n] || 0) >= 3;
-  const v = await modal(`<div class="stage-head ${info.boss ? 'is-boss' : ''}"><span class="foe-big">${foeFace(info.foe)}</span><div><h2>${n}단계 ${info.typeIcon} ${info.typeName}</h2><p>상대: <b>${esc(info.foe.name)}</b> (${pers})${info.rule ? `<span class="st-now"> · ${'★'.repeat(st)}${'☆'.repeat(3 - st)}</span>` : ''}</p></div></div>
+  const md = modal(`<div class="stage-head ${info.boss ? 'is-boss' : ''}"><span class="foe-big">${foeFace(info.foe)}</span><div><h2>${n}단계 ${info.typeIcon} ${info.typeName}</h2><p>상대: <b>${esc(info.foe.name)}</b> (${pers})<span class="st-now"> · ${'★'.repeat(st)}${'☆'.repeat(3 - st)}</span></p></div></div>
     ${info.rule ? `<ul class="mis-top"><li>⭐ 이기기</li><li>⭐⭐ 무르기·힌트 없이 이기기</li><li>⭐⭐⭐ <b>${esc(info.missionText)}</b></li></ul>${ruleCard(info.rule)}` : ''}
     <ul class="stage-rules">
       <li>⭐ 이기기</li><li>⭐⭐ 무르기·힌트 없이 이기기</li><li>⭐⭐⭐ 미션: ${esc(info.missionText)}</li>
@@ -502,16 +502,26 @@ async function stageModalIn(n, skip) {
       ${info.type === 'rocks' ? '<li class="x">🪨 바위 칸에는 아무도 못 둬요</li>' : ''}${info.type === 'setup' ? '<li class="x">🧩 돌 몇 개가 미리 놓여 있어요</li>' : ''}
       <li>↩ 무르기 ${L.undo < 0 ? '마음껏' : L.undo + '번'} · 💡 힌트 ${L.hint}번</li>
     </ul>
+    ${sizeSeg(mySize(p))}
     <p class="cur-stars">지금 별: ${'★'.repeat(st)}${'☆'.repeat(3 - st)}</p>
     ${skip ? '<p class="hint-text">보스를 이기면 이 월드의 모든 단계가 열려요!</p>' : ''}
-    <div class="row">${helper ? `<button class="btn" data-v="helper">${guideFace('base')} 도우미 켜고 하기</button>` : ''}<button class="btn" data-v="no">닫기</button><button class="btn primary big" data-v="go">시작! ▶</button></div>`).done;
+    <div class="row">${helper ? `<button class="btn" data-v="helper">${guideFace('base')} 도우미 켜고 하기</button>` : ''}<button class="btn" data-v="no">닫기</button><button class="btn primary big" data-v="go">시작! ▶</button></div>`);
+  onSize(md.el);
+  const v = await md.done;
   if (v === 'go' || v === 'helper') startAI(n, { skip, helper: v === 'helper' });
 }
 
 // ---------------- 대국 화면
 let G = null, view = null, gctx = null;
+// 판 크기는 사람마다 마지막에 고른 것을 기억한다(모험·둘이 하기·온라인이 함께 쓴다)
+const mySize = p => sizeOf(p.boardSize);
+const sizeSeg = size => `<div class="field sz-field">판 크기<div class="seg" data-size>${SIZES.map(s => `<button class="${s === size ? 'on' : ''}" data-s="${s}">${s}×${s}</button>`).join('')}</div></div>`;
+function onSize(root, set) {
+  const el = $('[data-size]', root); if (!el) return;
+  el.onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; const s = sizeOf(b.dataset.s); $$('button', el).forEach(x => x.classList.toggle('on', x === b)); P().boardSize = s; save(); set?.(s); };
+}
 function startAI(n, opt = {}) {
-  const p = P(), info = stageInfo(n), L = limitsFor(n);
+  const p = P(), info = stageInfo(n, mySize(p)), L = limitsFor(n);
   const { rocks, pre } = stageSetup(info, rng32(n * 7919 + 13));
   const hc = info.playerColor, ac = 3 - hc;
   const loss = p.stageLoss?.[n] || 0;
@@ -555,6 +565,7 @@ SCREENS.game = () => {
     <div class="board-area"><div class="board-wrap" id="bw"></div></div>
     ${ctx.mode === 'ai' ? `<div class="foe ${info.boss ? 'boss' : ''}" id="foe"><div class="foe-say"></div><span class="foe-face">${foeFace(info.foe)}</span></div>` : ''}
     <div class="tip" id="tip"></div>
+    <button class="btn primary put nosnd" id="put" hidden>여기에 두기</button>
     ${ctx.cfg?.magic ? `<div class="spells" id="spells">${SPELLS.map(k => `<button class="spell nosnd" data-sp="${k}">${spellIcon(k)}<b>${SPELL_NAME[k]}</b></button>`).join('')}</div>` : ''}
     <div class="controls">
       ${ctx.mode !== 'online' ? '<button class="btn ctl" id="undo">↩ 무르기 <small></small></button>' : '<button class="btn ctl" id="emo">😀 말하기</button>'}
@@ -565,6 +576,8 @@ SCREENS.game = () => {
   view = new BoardView($('#bw'), { onCell: (x, y) => onCell(x, y), colorToMove: () => g.turn });
   view.setSkins(p.equip.stone, p.equip.board);
   view.canAim = () => g.canHumanMove();
+  view.onAim = on => { $('#put').hidden = !on; $('#tip').style.visibility = on ? 'hidden' : ''; if (on) layoutSides(ctx); };
+  $('#put').onclick = () => view.putAimed();
   view.rule = g.ruleState; view.spells = g.spells;
   view.setBoard(g.b);
   const placeSides = () => layoutSides(ctx);
@@ -613,6 +626,8 @@ function layoutSides(ctx) {
   const o = box.getBoundingClientRect(), b = view.cv.getBoundingClientRect(), area = $('.board-area').getBoundingClientRect();
   const up = b.top - area.top, down = area.bottom - b.bottom, side = b.left;
   const put = (el, x, y, w) => { el.style.left = x - o.left + 'px'; el.style.top = y - o.top + 'px'; el.style.width = w + 'px'; };
+  // '여기에 두기' 단추: 안내와 같은 자리. 판 아래가 좁은 휴대폰에서는 아래 단추 줄 위에 겹친다
+  const putBtn = (x, y, w, max = 260) => { const k = Math.min(w, max); put($('#put'), x + (w - k) / 2, y, k); };
   const wide = side >= 190;
   if (getComputedStyle(box).display === 'grid') { // 휴대폰 가로: 왼쪽 기둥 아래에 상대, 오른쪽 기둥 가운데에 안내
     const l = $('.players').getBoundingClientRect(), c = $('.controls').getBoundingClientRect(), m = $('#turnmsg').getBoundingClientRect();
@@ -621,7 +636,7 @@ function layoutSides(ctx) {
       foe.hidden = sz < 60; foe.className = foe.className.replace(/ ?(wide|phone-side)/g, '') + ' phone-side';
       foe.style.setProperty('--fs', sz + 'px'); put(foe, l.left, o.bottom - sz - 2, l.width);
     }
-    tp.className = 'tip side phone-side'; put(tp, c.left, Math.max(m.bottom, m.top + 26) + 8, c.width);
+    tp.className = 'tip side phone-side'; put(tp, c.left, Math.max(m.bottom, m.top + 26) + 8, c.width); putBtn(c.left, Math.max(m.bottom, m.top + 26) + 8, c.width);
     return;
   }
   if (foe) {
@@ -631,9 +646,10 @@ function layoutSides(ctx) {
     foe.style.setProperty('--fs', sz + 'px');
     if (wide) put(foe, b.left - sz - 24, b.bottom - sz - 90, sz); else put(foe, b.right - sz - 10, b.top - sz + 6, sz);
   }
-  if (wide) { put(tp, b.right + 16, b.top + b.height * 0.32, Math.min(250, side - 28)); tp.className = 'tip side'; }
-  else if (down >= 46) { put(tp, b.left, b.bottom + 7, b.width); tp.className = 'tip'; }
+  if (wide) { put(tp, b.right + 16, b.top + b.height * 0.32, Math.min(250, side - 28)); putBtn(b.right + 16, b.top + b.height * 0.32, Math.min(250, side - 28)); tp.className = 'tip side'; }
+  else if (down >= 46) { put(tp, b.left, b.bottom + 7, b.width); if (down >= 58) putBtn(b.left, b.bottom + 7, b.width); tp.className = 'tip'; }
   else { const m = $('#turnmsg').getBoundingClientRect(); put(tp, area.left + 4, m.top - 4, area.width - 8); tp.className = 'tip'; }
+  if (!wide && down < 58) { const c = $('.controls').getBoundingClientRect(); putBtn(c.left, c.bottom - 52, c.width, 999); }
 }
 function tip(html, ms = 2600, cls = '') {
   const el = $('#tip'); if (!el) return;
@@ -1263,7 +1279,7 @@ async function maybeRest(g) {
 SCREENS.local = () => {
   const p = P(); sound.bgm('title'); homeScene();
   const list = profiles();
-  let size = 15, bp = p.pid, wp = list.find(x => x.pid !== p.pid)?.pid || 'guest', ranked = false, speed = 0, magic = false;
+  let size = mySize(p), bp = p.pid, wp = list.find(x => x.pid !== p.pid)?.pid || 'guest', ranked = false, speed = 0, magic = false;
   const opt = (sel) => list.map(x => `<option value="${x.pid}" ${x.pid === sel ? 'selected' : ''}>${esc(x.avatar)} ${esc(x.name)}</option>`).join('') + `<option value="guest" ${sel === 'guest' ? 'selected' : ''}>🙂 손님</option>`;
   app.innerHTML = `<div class="panel">
     <div class="topbar"><button class="btn-icon" id="back">◀</button><h2>👫 둘이 하기</h2><span></span></div>
@@ -1271,14 +1287,14 @@ SCREENS.local = () => {
     <label class="field">⚪ 백<select id="wp">${opt(wp)}</select></label>
     <div class="field">놀이<div class="seg" id="gm"><button class="on" data-g="plain">오목</button><button data-g="magic">✨ 마법 오목</button></div></div>
     <div id="gmcard" hidden>${ruleCard('magic')}<p class="hint-text">내 차례에 마법 하나를 쓰고 돌도 하나 놓아요. 마법을 쓴 차례에는 다섯을 못 만들어요. 얼음은 상대가 두 번 두면 녹아요. 놀이로만 하는 판이라 점수와 기록에는 남지 않아요.</p></div>
-    <div class="field">판 크기<div class="seg" id="sz">${[9, 11, 13, 15].map(s => `<button class="${s === size ? 'on' : ''}" data-s="${s}">${s}줄</button>`).join('')}</div></div>
+    ${sizeSeg(size)}
     <div class="field">한 수 시간<div class="seg" id="sp">${[[0, '없음'], [60, '60초'], [30, '30초']].map(([s, t]) => `<button class="${s === speed ? 'on' : ''}" data-t="${s}">${t}</button>`).join('')}</div></div>
     <label class="check" id="rkl"><input type="checkbox" id="rk"> 🏅 랭크전 (두 사람 모두 프로필이면 대전 점수가 바뀌어요)</label>
     <button class="btn primary big" id="go">시작! ▶</button>
     <p class="hint-text">가족 한 명씩 프로필을 만들어 두면 둘이 하기에서도 점수와 경험치가 쌓여요.</p></div>`;
   $('#back').onclick = () => go('home');
   $('#gm').onclick = e => { const b = e.target.closest('[data-g]'); if (!b) return; magic = b.dataset.g === 'magic'; $$('#gm button').forEach(x => x.classList.toggle('on', x === b)); $('#gmcard').hidden = !magic; $('#rkl').style.display = magic ? 'none' : ''; };
-  $('#sz').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; size = +b.dataset.s; $$('#sz button').forEach(x => x.classList.toggle('on', x === b)); };
+  onSize(app, s => { size = s; });
   $('#sp').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; speed = +b.dataset.t; $$('#sp button').forEach(x => x.classList.toggle('on', x === b)); };
   $('#go').onclick = () => {
     bp = $('#bp').value; wp = $('#wp').value; ranked = !magic && $('#rk').checked;
@@ -1348,16 +1364,18 @@ async function challengeIn(pid) {
     return;
   }
   const d = previewDelta(p.rating.r, +m.r || 1000, p.rating.games);
-  let mode = 'rank', speed = 30;
+  let mode = 'rank', speed = 30, size = knowsSize(m) ? mySize(p) : SIZE0;
   const md = modal(`<div class="stage-head"><span class="foe-big">${faceOf(m)}</span><div><h2>${esc(m.name)}에게 도전!</h2><div>${tierBadge(+m.step || 0, +m.r || 1000)}</div></div></div>
     <div class="field">방식<div class="seg" id="cm"><button class="on" data-m="rank">🏅 랭크전</button><button data-m="friendly">🕊️ 친선전</button></div></div>
     <p class="stakes" id="stk">랭크전: 이기면 <b class="up">+${d.win}점</b> · 지면 <b class="down">${d.lose}점</b></p>
     <div class="field">한 수 시간<div class="seg" id="cs"><button data-s="60">느긋하게 60초</button><button class="on" data-s="30">보통 30초</button></div></div>
+    ${knowsSize(m) ? sizeSeg(size) : `<p class="hint-text">${esc(josa(m.name, '이', '가'))} 게임을 새로 열기 전이라 이번에는 15×15로 둬요.</p>`}
     <div class="row"><button class="btn" data-v="no">취소</button><button class="btn primary big" data-v="go">신청 보내기</button></div>`);
   $('#cm', md.el).onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; mode = b.dataset.m; $$('#cm button', md.el).forEach(x => x.classList.toggle('on', x === b)); $('#stk', md.el).style.visibility = mode === 'rank' ? 'visible' : 'hidden'; };
   $('#cs', md.el).onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; speed = +b.dataset.s; $$('#cs button', md.el).forEach(x => x.classList.toggle('on', x === b)); };
+  onSize(md.el, s => { size = s; });
   if (await md.done !== 'go') return;
-  online.invite(pid, mode, speed);
+  online.invite(pid, mode, speed, size);
   p.stats.invitesSent++; const got = checkAchievements(p, null); save(); showAchievements(got);
   sound.play('open');
   let left = 30;
@@ -1396,7 +1414,7 @@ async function onInvite(inv) {
   sound.jingle('invite', 1500); sound.play('invite');
   let left = 30;
   inviteModal = modal(`<div class="waiting"><span class="foe-big pulse">${faceOf(inv.from)}</span><h2>${esc(josa(inv.from.name, '이', '가'))} 대전을 신청했어요!</h2>
-    <p>${inv.mode === 'rank' ? '🏅 랭크전' : '🕊️ 친선전'} · 한 수 ${+inv.speed}초 · ${tierOf(+inv.from.step || 0).label}</p><p><b id="il">${left}</b>초 안에 대답해요</p>${playing ? '<p class="hint-text">수락하면 지금 하던 판은 그만두고 바로 시작해요</p>' : ''}
+    <p>${inv.mode === 'rank' ? '🏅 랭크전' : '🕊️ 친선전'} · <b>${sizeOf(inv.size)}×${sizeOf(inv.size)}</b> · 한 수 ${+inv.speed}초 · ${tierOf(+inv.from.step || 0).label}</p><p><b id="il">${left}</b>초 안에 대답해요</p>${playing ? '<p class="hint-text">수락하면 지금 하던 판은 그만두고 바로 시작해요</p>' : ''}
     <div class="row"><button class="btn" data-v="no">다음에</button><button class="btn primary big" data-v="yes">좋아, 하자!</button></div></div>`, { dismiss: false });
   const timer = setInterval(() => { left--; const el = $('#il', inviteModal?.el); if (el) el.textContent = left; if (left <= 0) inviteModal?.close('no'); }, 1000);
   const v = await inviteModal.done; clearInterval(timer); inviteModal = null;
@@ -1415,13 +1433,14 @@ async function onOnlineStart(og) {
   const vs = modal(`<div class="vs-screen"><div class="vs-side"><span class="av-big">${avatarOf(p)}</span><b>${esc(me.name)}</b>${tierBadge(+me.step || 0)}<small>${myColor === 1 ? '⚫ 흑' : '⚪ 백'}</small></div>
     <div class="vs-mid">VS</div><div class="vs-side"><span class="av-big">${faceOf(op)}</span><b>${esc(op.name)}</b>${tierBadge(+op.step || 0)}<small>${myColor === 1 ? '⚪ 백' : '⚫ 흑'}</small></div></div>
     ${og.mode === 'rank' ? `<p class="stakes">이기면 <b class="up">+${d.win}점</b> · 지면 <b class="down">${d.lose}점</b></p>` : '<p class="stakes">🕊️ 친선전</p>'}
+    <p class="stakes">판 ${sizeOf(og.size)}×${sizeOf(og.size)}</p>
     <p class="roulette">🎡 오늘의 무대: <b>${esc(sceneById(og.scene).name)}</b></p>`, { dismiss: false, cls: 'vs' });
   sound.play('start');
   await wait(2600); vs.close();
   const players = { 1: null, 2: null };
   players[myColor] = { kind: 'human', name: p.name, avatar: p.avatar, photo: myPhoto(p), profile: p };
   players[3 - myColor] = { kind: 'remote', name: op.name, avatar: op.avatar, photo: isPhoto(op.photo) ? op.photo : null };
-  const g = new Game({ mode: 'online', size: 15, players, speed: +og.speed || 30 });
+  const g = new Game({ mode: 'online', size: sizeOf(og.size), players, speed: +og.speed || 30 });
   startGame(g, { mode: 'online', og, sceneId: og.scene, warn: false });
 }
 function setupOnlineGame() {

@@ -1,4 +1,4 @@
-// 난이도 보정: '아이 흉내 봇'이 각 단계 AI와 자동으로 두어 승률을 잰다. (아이가 흑, 1~10단계는 11줄 판)
+// 난이도 보정: '아이 흉내 봇'이 각 단계 AI와 자동으로 두어 승률을 잰다. (아이가 흑, SIZE로 판 크기, 없으면 15줄)
 // node tools/calibrate.mjs [판 수] [단계들] [봇들]
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { cpus } from 'node:os';
@@ -18,7 +18,7 @@ export const KIDS = {
 // ANCHOR=1 이면 단계 대신 기준점 위치로 잰다(SIZE로 판 크기)
 const BY_ANCHOR = process.env.ANCHOR === '1', FIX_SIZE = +(process.env.SIZE || 0);
 function game(kid, stage, seed) {
-  const size = FIX_SIZE || (stage <= 10 && !BY_ANCHOR ? 11 : 15), b = createBoard(size);
+  const size = FIX_SIZE || 15, b = createBoard(size);
   const rnd = rng32(seed * 7919 + stage * 31);
   const aiP = () => { const p = BY_ANCHOR ? paramsAt(stage, 'balanced', rnd()) : paramsForStage(stage, 'balanced', rnd()); p.time = Math.min(p.time, 700); return p; };
   let turn = 1;

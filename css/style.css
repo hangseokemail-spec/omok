@@ -684,6 +684,9 @@ body:has(#app.screen-home) .scene .deco { display: none; }   /* 무대가 어둡
 .foe.wide .foe-say { right: auto; left: 0; top: auto; bottom: calc(100% + 8px); border-radius: 16px 18px 17px 5px; max-width: 100%; }
 .tip { position: absolute; z-index: 6; pointer-events: none; display: flex; justify-content: center; }
 .tip > div { display: flex; align-items: center; gap: 7px; background: #fffdf8; border: 2px solid var(--line); border-radius: 15px; padding: 5px 12px; font-size: 16px; line-height: 1.3; animation: tipIn .18s ease-out; text-wrap: balance; word-break: keep-all; }
+.put { position: absolute; z-index: 7; min-height: 48px; font-size: 19px; }
+.put[hidden] { display: none; }
+.sz-field .seg { flex-wrap: nowrap; } .sz-field .seg button { min-width: 0; }
 .tip > div.warn { background: #ffe8ea; color: #a5304a; border-color: #d9718f; }
 .tip .avimg { width: 32px; height: 32px; flex: none; }
 .tip.side > div { flex-direction: column; font-size: 19px; padding: 14px 16px; text-align: center; }
@@ -769,6 +772,8 @@ label.check { min-height: 44px; display: flex; align-items: center; }
   /* 보스 단계: 별 조건 셋을 제목 오른쪽에 올려 밀지 않고 다 보이게. 아래 목록에는 이 판만의 규칙(백, 시간, 바위)만 남긴다 */
   .modal:has(.rc-row) { position: relative; } .modal .mis-top { display: block; position: absolute; right: 20px; top: 12px; max-width: 300px; margin: 0; padding: 0; list-style: none; text-align: left; font-size: 16px; line-height: 1.4; word-break: keep-all; } .mis-top b { font-weight: 400; color: #b3541e; }
   .stage-head .st-now { display: inline; color: #b3541e; white-space: nowrap; } .modal:has(.rc-row) .cur-stars, .modal:has(.rc-row) .stage-rules li:not(.x), .modal:has(.rc-row) .stage-rules:not(:has(.x)) { display: none; }
+  .modal:has(.stage-head) .cur-stars { display: none; } .modal:has(.stage-head) > .row:last-child .btn { min-height: 44px; padding-top: 6px; padding-bottom: 6px; } .modal .stage-rules li { line-height: 1.35; margin: 0; padding-top: 1px; padding-bottom: 1px; }
+  .modal .sz-field { display: flex; align-items: center; gap: 12px; margin: 6px 0; white-space: nowrap; } .modal .sz-field .seg { flex: 1; margin: 0; } .modal .sz-field .seg button { padding: 6px; }
   .modal .stage-rules { margin: 6px 0; padding-top: 6px; padding-bottom: 6px; } .modal .cur-stars { margin: 0; }
 }
 /* 오목 교실: 그림은 왼쪽, 글과 단추는 오른쪽. 「다음」이 늘 보인다 */

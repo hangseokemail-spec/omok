@@ -6,14 +6,14 @@ import { S } from './store.js';
 import { BoardFx } from './boardfx.js';
 import { calm } from './fx.js';
 
-const HOSHI = { 9: [[2, 2], [6, 2], [2, 6], [6, 6], [4, 4]], 11: [[2, 2], [8, 2], [2, 8], [8, 8], [5, 5]], 13: [[3, 3], [9, 3], [3, 9], [9, 9], [6, 6]], 15: [[3, 3], [11, 3], [3, 11], [11, 11], [7, 7]] };
+const HOSHI = { 9: [[2, 2], [6, 2], [2, 6], [6, 6], [4, 4]], 11: [[2, 2], [8, 2], [2, 8], [8, 8], [5, 5]], 13: [[3, 3], [9, 3], [3, 9], [9, 9], [6, 6]], 15: [[3, 3], [11, 3], [3, 11], [11, 11], [7, 7]], 19: [3, 9, 15].flatMap(y => [3, 9, 15].map(x => [x, y])) };
 const ease = t => 1 - Math.pow(1 - t, 3);
 // 돌이 판에 착 붙는 크기 변화: 1.20 → 0.94 → 1.04 → 1 (170ms)
 const DROP = [[0, 1.2], [0.45, 0.94], [0.75, 1.04], [1, 1]];
 // 넷을 막는 돌: 높은 데서 내려꽂혀(95ms) 눌렸다 펴진다
 const SLAM = [[0, 2.3], [0.34, 0.86], [0.6, 1.08], [1, 1]];
 const along = (keys, k) => { for (let i = 1; i < keys.length; i++) if (k <= keys[i][0]) { const [t0, a] = keys[i - 1], [t1, b] = keys[i]; return a + (b - a) * (k - t0) / (t1 - t0); } return keys[keys.length - 1][1]; };
-const HOLD_MS = 180, LOUPE = 108, LOUPE_UP = 72; // 180ms 누르고 있으면 손가락 위에 3×3칸 돋보기
+const HOLD_MS = 180, LOUPE = 108, LOUPE_UP = 72, TINY = 24, HOLD_TINY = 450; // 180ms 누르고 있으면 손가락 위에 3×3칸 돋보기
 
 export class BoardView {
   constructor(wrap, { onCell, colorToMove }) {
@@ -57,6 +57,12 @@ export class BoardView {
     if (m === 'single') return false; if (m === 'double') return true;
     return this.cell < 30 && matchMedia('(pointer: coarse)').matches;
   }
+  // 19줄 판을 휴대폰에서 볼 때처럼 칸이 손가락보다 훨씬 작으면: 누르자마자 돋보기를 보여 주고, 겨눈 자리는 '여기에 두기' 단추로 놓는다
+  tiny() { return this.cell < TINY && this.tapDouble(); }
+  putAimed() {
+    const q = this.ghost; if (!q?.pick || this.press || this.locked) return;
+    this.ghost = null; this.draw(); if (this.empty([q.x, q.y])) this.onCell(q.x, q.y);
+  }
   cellAt(e) {
     const r = this.cv.getBoundingClientRect();
     const x = Math.floor((e.clientX - r.left) / this.cell), y = Math.floor((e.clientY - r.top) / this.cell);
@@ -79,8 +85,9 @@ export class BoardView {
     const old = this.ghost && !this.ghost.hover ? [this.ghost.x, this.ghost.y] : null;
     this.press = { id: e.pointerId, cell: c, old, held: false, x: e.clientX, y: e.clientY };
     try { this.cv.setPointerCapture(e.pointerId); } catch (_) {}
-    if (e.pointerType !== 'mouse') this.press.t = setTimeout(() => { if (this.press) { this.press.held = true; this.showLoupe(); } }, HOLD_MS);
+    if (e.pointerType !== 'mouse') this.press.t = setTimeout(() => { if (this.press) { this.press.held = true; this.showLoupe(); } }, this.tiny() ? HOLD_TINY : HOLD_MS);
     this.aim(c);
+    if (e.pointerType !== 'mouse' && this.tiny()) this.showLoupe();
   }
   empty(c) { return !!c && this.b.cells[c[1] * this.b.size + c[0]] === EMPTY; }
   aim(c) { this.ghost = this.empty(c) ? { x: c[0], y: c[1], pick: true } : null; this.draw(); }
@@ -89,14 +96,14 @@ export class BoardView {
     p.x = e.clientX; p.y = e.clientY;
     const c = this.cellAt(e), same = c && p.cell && c[0] === p.cell[0] && c[1] === p.cell[1];
     if (!same && (c || p.cell)) { p.cell = c; this.aim(c); }
-    if (p.held) this.showLoupe();
+    if (p.held || this.loupe) this.showLoupe();
   }
   up(e) {
     const p = this.press; if (!p || e.pointerId !== p.id) return;
     const c = p.cell; this.endPress();
     if (this.locked || !this.empty(c)) { this.ghost = null; this.draw(); return; }
     // 칸이 작은 판에서 톡 누르기는 한 번 더 눌러 확인한다. 돋보기로 겨눈 것은 바로 놓는다
-    if (!p.held && this.tapDouble() && !(p.old && p.old[0] === c[0] && p.old[1] === c[1])) return;
+    if (!p.held && this.tapDouble() && !(p.old && p.old[0] === c[0] && p.old[1] === c[1])) { this.draw(); return; }
     this.ghost = null; this.draw();
     this.onCell(c[0], c[1]);
   }
@@ -177,6 +184,8 @@ export class BoardView {
   pos(i) { return (i + 0.5) * this.cell; }
   draw(t = performance.now()) {
     const b = this.b; if (!b) return;
+    const aimed = !!(this.ghost?.pick && !this.press && this.tiny() && (!this.canAim || this.canAim()));
+    if (aimed !== !!this.aimed) { this.aimed = aimed; this.onAim?.(aimed); }
     const g = this.cx, n = b.size, c = this.cell, dpr = this.dpr;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, this.px, this.px);
