@@ -365,7 +365,7 @@ SCREENS.home = () => {
     </div>
     <div class="hb-side">
       <h1>오목 별빛<br>대모험</h1>
-      <div class="hb-who"><b>${esc(p.name)}</b><span>레벨 ${p.level}, ${tierOf(p.rating.step).label.replace(/^[^가-힣]+/, '').replace(/\s*★/, '')} 등급</span>${MusicBtn.html('nosnd')}${xpBar(p)}
+      <div class="hb-who"><div class="hb-nm"><b>${esc(p.name)}</b><span>레벨 ${p.level}, ${tierOf(p.rating.step).label.replace(/^[^가-힣]+/, '').replace(/\s*★/, '')} 등급</span></div>${MusicBtn.html('nosnd')}${xpBar(p)}
         ${p.autoName ? `<div class="hb-link"><button id="nmopen">이름 정하기</button><button id="haveid">아이디가 있어요</button></div><div class="hb-name" hidden><input id="nm2" maxlength="8" placeholder="진짜 이름이나 별명" autocomplete="off"><button id="nm2ok">정하기</button></div>` : !p.account ? `<div class="hb-link"><button id="mkid">아이디 만들고 어디서나 이어 하기</button></div>` : ''}</div>
       <button class="hb-go" id="go1"><span>${foeFace(ni.foe)}</span><b>${next}단계 시작</b><small>상대는 ${esc(ni.foe.name)}</small></button>
       ${p.boxes > 0 ? `<button class="hb-box" id="box">선택 상자 ${p.boxes}개 열기</button>` : ''}
@@ -612,7 +612,7 @@ SCREENS.game = () => {
   if (ctx.mode === 'online') setupOnlineGame();
   refreshHud();
   // 시작 연출. 끝나기 전에는 돌이 놓이지 않는다
-  sound.play(info?.boss ? 'boss' : 'start');
+  if (info?.boss) sound.play('boss'); else sound.start();
   let lead = 900;
   if (info?.boss) { bossIn(info); lead = 1500; }
   else banner(ctx.mode === 'ai' ? `${foeFace(info.foe)} ${esc(info.foe.name)} 등장!` : `${esc(pl(1).name)} ⚫ vs ⚪ ${esc(pl(2).name)}`);
