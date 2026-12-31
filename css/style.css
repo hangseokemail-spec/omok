@@ -587,8 +587,8 @@ body:has(#app.screen-home) .scene .deco { display: none; }   /* 무대가 어둡
 .hb-side { max-width: 560px; margin: 26px auto 0; padding: 0 6px; }
 .hb-side h1 { display: none; }
 .hb-who { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: baseline; }
-.hb-who b { font-weight: 400; font-size: 26px; }
-.hb-nm > span { white-space: nowrap; color: var(--ink2); font-size: 16px; }
+.hb-who > b { font-weight: 400; font-size: 26px; }
+.hb-who > span { color: var(--ink2); font-size: 16px; }
 .hb-who .xpbar { grid-column: 1 / -1; border: 0; height: 8px; margin: 2px 0 0; background: rgba(107, 85, 69, .14); }
 .hb-who .xpbar i { background: #6fbf95; }
 .hb-who .xpbar span { display: none; }
@@ -797,12 +797,3 @@ label.check { min-height: 44px; display: flex; align-items: center; }
   .modal .rc-row svg { max-width: 66px; } .modal .rulecard { margin: 4px 0; padding: 4px 8px 6px; } .modal .rulecard h3 { margin: 0 0 2px; } .modal .rc-row figcaption { font-size: 14px; line-height: 1.25; }
   .modal .stage-head.is-boss .foe-big { font-size: 46px; } .modal .stage-rules { margin: 6px 0; padding: 4px 12px; line-height: 1.45; } .modal .sz-field { margin: 6px 0; }
 }
-
-/* ---------- 음악 단추(js/musicbtn.js) */
-.mb { --mb: #fffaf2; --mbi: var(--line); --mbb: #e4577c; --mb0: #ded6cb; --mb0i: #6a5a4e; --mbw: #ffe39a; --mbwi: var(--line); border: 2px solid var(--line); border-radius: 16px; box-shadow: 0 3px 0 var(--line-soft); flex: none; }
-.mb:active { transform: translateY(2px); box-shadow: none; }
-.hb .mb { background: var(--mb); border: 2px solid var(--line); padding: 0 12px; text-align: center; } .hb .mb[data-s=off] { background: var(--mb0); } .hb .mb[data-s=wait] { background: var(--mbw); }
-/* 등급은 줄을 바꾸지 않는다. 이름이 길어 한 줄에 못 서면 등급이 통째로 아랫줄로 간다 */
-.hb-who { grid-template-columns: minmax(0, 1fr) auto; } .hb-nm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; } .hb-nm > b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hb-who .mb { align-self: center; padding: 0 9px; gap: 4px; font-size: 14px; } .hb-who .mb svg { width: 19px; height: 19px; }
-@media (max-height: 499px) and (orientation: landscape) { .game #resign { width: calc(100% - 60px); } }

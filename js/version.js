@@ -1,10 +1,10 @@
 // 버전 정보 — 업데이트할 때마다 여기와 sw.js의 VERSION을 함께 올린다.
-export const VERSION = '1.13.2';
+export const VERSION = '1.13.3';
 export const BUILD_DATE = '2026-12-31';
 export const CHANGELOG = [
   {
-    v: '1.13.2', date: '2026-12-31', items: [
-      '첫 화면과 모든 화면에 음악 단추가 생겼어요. 음표가 춤추면 켜짐, 빗금이 그어지면 꺼짐이에요',
+    v: '1.13.3', date: '2026-12-31', items: [
+      '돌 놓는 소리가 다섯 가지로 새로워졌어요. 판을 시작할 때는 돌통 소리도 나요',
     ],
   },
   {
